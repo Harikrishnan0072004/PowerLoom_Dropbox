@@ -24,6 +24,13 @@ bool board_storage_init(size_t bytes);
 void board_storage_read(size_t address, void *data, size_t length);
 void board_storage_write(size_t address, const void *data, size_t length);
 bool board_storage_commit(void);
+bool board_filesystem_init(void);
+bool board_filesystem_exists(const char *path);
+bool board_filesystem_read(const char *path, void *data, size_t capacity,
+			   size_t *bytes_read);
+bool board_filesystem_write(const char *path, const void *data,
+			    size_t length);
+bool board_filesystem_remove(const char *path);
 bool platform_wifi_connect(void);
 
 void platform_i2c_begin_transmission(uint8_t address);

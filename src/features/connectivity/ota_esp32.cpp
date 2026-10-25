@@ -1,5 +1,6 @@
 #include "../../../include/features/connectivity/ota.h"
 #include "../../../include/board_config.h"
+#include "../../../include/firmware_version.h"
 #include "../../../include/platform_api.h"
 
 #if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
@@ -334,7 +335,7 @@ extern "C" bool ota_update(void)
 		return false;
 	}
 	if (!version_is_newer(manifest.version,
-			      DROPBOX_OTA_CURRENT_VERSION)) {
+			      DROPBOX_FIRMWARE_VERSION)) {
 		platform_log_line("[OTA] No newer valid firmware version");
 		return false;
 	}

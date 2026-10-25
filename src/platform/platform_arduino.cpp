@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <EEPROM.h>
+#include <LittleFS.h>
 #include <Wire.h>
 
 #include <stdarg.h>
@@ -153,6 +154,85 @@ void board_storage_write(size_t address, const void *data, size_t length)
 bool board_storage_commit(void)
 {
 	return EEPROM.commit();
+}
+
+static bool filesystem_mounted;
+
+bool board_filesystem_init(void)
+{
+	if (filesystem_mounted)
+		return true;
+
+#if defined(ARDUINO_ARCH_RP2040)
+	LittleFSConfig config(false);
+	if (!LittleFS.setConfig(config)) {
+		platform_log_line("[FILESYSTEM] Could not disable auto-format");
+		return false;
+	}
+	filesystem_mounted = LittleFS.begin();
+#else
+	filesystem_mounted =
+	    LittleFS.begin(false, "/littlefs", 10, "littlefs");
+#endif
+	if (!filesystem_mounted)
+		platform_log_line("[FILESYSTEM] LittleFS mount failed");
+	return filesystem_mounted;
+}
+
+bool board_filesystem_exists(const char *path)
+{
+	return filesystem_mounted && path != NULL && LittleFS.exists(path);
+}
+
+bool board_filesystem_read(const char *path, void *data, size_t capacity,
+			   size_t *bytes_read)
+{
+	if (bytes_read != NULL)
+		*bytes_read = 0;
+	if (!filesystem_mounted || path == NULL || bytes_read == NULL ||
+	    (capacity > 0 && data == NULL))
+		return false;
+
+	File file = LittleFS.open(path, "r");
+	if (!file)
+		return false;
+	size_t file_size = file.size();
+	if (file_size > capacity) {
+		file.close();
+		return false;
+	}
+
+	size_t count = file_size == 0
+			       ? 0
+			       : (size_t)file.read((uint8_t *)data, file_size);
+	file.close();
+	if (count != file_size)
+		return false;
+	*bytes_read = count;
+	return true;
+}
+
+bool board_filesystem_write(const char *path, const void *data,
+			    size_t length)
+{
+	if (!filesystem_mounted || path == NULL ||
+	    (length > 0 && data == NULL))
+		return false;
+
+	File file = LittleFS.open(path, "w");
+	if (!file)
+		return false;
+	size_t written = length == 0
+				 ? 0
+				 : file.write((const uint8_t *)data, length);
+	file.flush();
+	file.close();
+	return written == length;
+}
+
+bool board_filesystem_remove(const char *path)
+{
+	return filesystem_mounted && path != NULL && LittleFS.remove(path);
 }
 
 void platform_i2c_begin_transmission(uint8_t address)

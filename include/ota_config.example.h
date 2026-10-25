@@ -1,6 +1,5 @@
 #pragma once
 
-#define DROPBOX_OTA_CURRENT_VERSION "1.0.0"
 #define DROPBOX_OTA_WIFI_SSID "replace-with-device-wifi-ssid"
 #define DROPBOX_OTA_WIFI_PASSWORD "replace-with-device-wifi-password"
 #define DROPBOX_OTA_MANIFEST_URL "https://updates.example.com/dropbox/manifest.txt"

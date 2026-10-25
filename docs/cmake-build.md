@@ -38,6 +38,9 @@ The advanced and latest profiles currently enable optional backends that
 report compile-time errors until their platform implementations are provided.
 The basic profile is the currently buildable model configuration.
 
+The startup LCD banner defaults to `TilT Pvt Ltd` and is shown for two seconds.
+Change `DROPBOX_BOOTUP_BANNER` in `include/boot_banner.h` to customize it.
+
 ## Arduino firmware library
 
 To compile the sketch and Arduino platform adapter, configure with an Arduino
@@ -86,8 +89,12 @@ bootloader and partition binaries. The Arduino CLI upload commands in
 OTA is opt-in and only supported on ESP32-WROOM and ESP32-S3-WROOM-1. Copy
 `include/ota_config.example.h` to the ignored local file
 `include/ota_config.h`, then set the device Wi-Fi credentials, HTTPS manifest
-URL, server CA certificate, ECDSA P-256 public key, and current semantic
-version. Do not put the signing private key in the firmware repository.
+URL, server CA certificate, and ECDSA P-256 public key. Set
+`DROPBOX_FIRMWARE_VERSION` to the release's major.minor.patch value when
+configuring the build. The same version is embedded in the firmware, shown at
+startup, and checked by the OTA updater. The default comes from
+`include/firmware_version.h`, which is used directly by non-CMake Arduino
+builds. Do not put the signing private key in the firmware repository.
 
 Configure and build the ESP32 OTA images:
 
@@ -95,6 +102,7 @@ Configure and build the ESP32 OTA images:
 cmake -S . -B build/ota `
   -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
   -DDROPBOX_ENABLE_OTA=ON `
+  "-DDROPBOX_FIRMWARE_VERSION=1.2.3" `
   -DDROPBOX_MODEL=basic_dropbox
 cmake --build build/ota --target firmware_esp32_wroom firmware_esp32_s3
 ```

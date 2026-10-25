@@ -15,6 +15,8 @@ include/
     Shared project headers and configuration headers.
     board_esp32_wroom.h, board_esp32_s3_wroom1.h, and board_rp2040.h
     contain board-specific GPIO assignments.
+    boot_banner.h contains the configurable LCD startup banner.
+    firmware_version.h provides the default firmware semantic version.
 
 include/features/
     Public headers grouped by feature:
@@ -22,7 +24,7 @@ include/features/
       display/       LCD
       indicators/    LED and BCD display handling
       sensors/       Encoder, warp, and weft sensors
-      storage/       EEPROM and USB mass storage
+      storage/       EEPROM, LittleFS, and USB mass storage
 
 models/
     Product feature profiles. Each profile describes the feature macros
@@ -224,6 +226,27 @@ The default product profile has Wi-Fi, BLE, USB mass storage, warp sensing,
 and weft sensing disabled. The advanced and latest profiles currently fail
 compilation because their enabled optional backends have no implementation.
 
+FILESYSTEM AND FIRMWARE VERSION
+------------------------------
+
+All supported boards mount a LittleFS filesystem at startup. On RP2040 it
+uses the board core's reserved flash area; on ESP32-WROOM and ESP32-S3 it
+uses the `littlefs` partition (512 KB in the supplied partition table).
+The shared `platform_api.h` API provides mount, existence, whole-file read,
+whole-file overwrite, and remove operations. Reads fail rather than truncate
+when the supplied buffer is too small. A mount failure is reported on the
+serial console; existing data is not automatically formatted.
+
+For each release, set `DROPBOX_FIRMWARE_VERSION` to its semantic version when
+configuring the CMake build (for example, `"-DDROPBOX_FIRMWARE_VERSION=1.2.3"`).
+That version is embedded in every board image, printed at startup, and used by
+OTA to reject updates that are not newer. CMake validates the major.minor.patch
+format. The value in `include/firmware_version.h` is the default and is used
+when building directly with Arduino CLI or the IDE.
+
+The LCD displays `TilT Pvt Ltd` during startup for two seconds. Change
+`DROPBOX_BOOTUP_BANNER` in `include/boot_banner.h` to customize the text.
+
 ESP32 OTA UPDATES
 ------------------
 
@@ -236,8 +259,9 @@ Prepare local device configuration:
     Copy-Item .\include\ota_config.example.h .\include\ota_config.h
 
 Edit include/ota_config.h and set the Wi-Fi SSID/password, HTTPS manifest
-URL, server root CA certificate, ECDSA P-256 public key, and current
-major.minor.patch firmware version. This file is ignored by Git. Keep the
+URL, server root CA certificate, and ECDSA P-256 public key.
+The OTA image targets are provided only for the Wi-Fi-capable ESP32 boards.
+This config file is ignored by Git. Keep the
 matching signing private key offline and never add it to the repository.
 
 Configure and build OTA-enabled ESP32 images with CMake:
@@ -245,6 +269,7 @@ Configure and build OTA-enabled ESP32 images with CMake:
     cmake -S . -B build\ota -G "Visual Studio 17 2022" -A x64 `
       -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
       -DDROPBOX_ENABLE_OTA=ON `
+      "-DDROPBOX_FIRMWARE_VERSION=1.2.3" `
       -DDROPBOX_MODEL=basic_dropbox
     cmake --build build\ota --target firmware_esp32_wroom `
       --config Release
@@ -256,6 +281,7 @@ Ubuntu:
     cmake -S . -B build/ota \
       -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON \
       -DDROPBOX_ENABLE_OTA=ON \
+      "-DDROPBOX_FIRMWARE_VERSION=1.2.3" \
       -DDROPBOX_MODEL=basic_dropbox
     cmake --build build/ota --target firmware_esp32_wroom
     cmake --build build/ota --target firmware_esp32_s3

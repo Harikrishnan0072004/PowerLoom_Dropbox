@@ -10,6 +10,8 @@
 #include "include/features/indicators/led_handling.h"
 #include "include/features/sensors/sensor_handling.h"
 #include "include/features/connectivity/ota.h"
+#include "include/boot_banner.h"
+#include "include/firmware_version.h"
 #include "include/platform_api.h"
 
 const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
@@ -531,6 +533,10 @@ void setup()
 
 	bcd_init();
 	lcd_init();
+#if DROPBOX_FEATURE_LCD
+	lcd_print_line(1, DROPBOX_BOOTUP_BANNER);
+	delay(2000);
+#endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 #if !DROPBOX_FEATURE_LCD
 	if (!board_i2c_init()) {
@@ -545,7 +551,11 @@ void setup()
 	Serial.println("\n=================================================");
 	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + 20x4\n",
 		      DROPBOX_PRODUCT_NAME);
+	Serial.printf("  Firmware version: %s\n", DROPBOX_FIRMWARE_VERSION);
 	Serial.println("=================================================");
+
+	if (!board_filesystem_init())
+		Serial.println("[FILESYSTEM] Storage unavailable");
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
 	if (!board_storage_init(design_storage_bytes)) {
