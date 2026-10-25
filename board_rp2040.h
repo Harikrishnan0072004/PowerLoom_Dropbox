@@ -1,5 +1,6 @@
 #pragma once
 
+#include "feature_macros.h"
 #include <EEPROM.h>
 #include <Wire.h>
 #include <stddef.h>
@@ -22,11 +23,19 @@ static const uint8_t KP_COL_PINS[4] = { 20, 21, 12, 10 };
 
 /** Configure RP2040 outputs and the internally pulled-up opto-isolated inputs. */
 inline void board_init_gpio() {
+#if DROPBOX_FEATURE_HEARTBEAT
   pinMode(HB_LED, OUTPUT);
+#endif
+#if DROPBOX_FEATURE_COILS
   pinMode(LED_A, OUTPUT);
   pinMode(LED_B, OUTPUT);
+#endif
+#if DROPBOX_FEATURE_ENCODER_SENSOR
   pinMode(ENCODER_SWITCH, INPUT_PULLUP);
+#endif
+#if DROPBOX_FEATURE_SAFETY_SENSOR
   pinMode(SAFETY_SWITCH, INPUT_PULLUP);
+#endif
 }
 
 /** Route and start I2C1 on the RP2040 carrier's GP6/GP7 pins. */

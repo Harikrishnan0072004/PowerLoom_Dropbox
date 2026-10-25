@@ -1,5 +1,6 @@
 #pragma once
 
+#include "feature_macros.h"
 #include <EEPROM.h>
 #include <Wire.h>
 #include <stddef.h>
@@ -23,11 +24,19 @@ static const uint8_t KP_COL_PINS[4] = { 4, 5, 32, 33 };
 
 /** Configure ESP32-WROOM outputs and switch inputs supplied with external pull-ups. */
 inline void board_init_gpio() {
+#if DROPBOX_FEATURE_HEARTBEAT
   pinMode(HB_LED, OUTPUT);
+#endif
+#if DROPBOX_FEATURE_COILS
   pinMode(LED_A, OUTPUT);
   pinMode(LED_B, OUTPUT);
-  pinMode(ENCODER_SWITCH, INPUT);  // GPIO34/35 have no internal pull-ups.
+#endif
+#if DROPBOX_FEATURE_ENCODER_SENSOR
+  pinMode(ENCODER_SWITCH, INPUT);
+#endif
+#if DROPBOX_FEATURE_SAFETY_SENSOR
   pinMode(SAFETY_SWITCH, INPUT);
+#endif
 }
 
 /** Start the ESP32 primary I2C controller on GPIO21/GPIO22. */
