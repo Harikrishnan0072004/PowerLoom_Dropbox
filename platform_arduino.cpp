@@ -1,0 +1,159 @@
+#include <Arduino.h>
+#include <EEPROM.h>
+#include <Wire.h>
+
+#include <stdarg.h>
+#include <stdio.h>
+
+#include "board_config.h"
+#include "platform_api.h"
+
+#if defined(ARDUINO_ARCH_RP2040)
+#define PLATFORM_I2C_BUS Wire1
+#elif defined(ARDUINO_ARCH_ESP32)
+#define PLATFORM_I2C_BUS Wire
+#else
+#error "dropbox supports RP2040 and ESP32 Arduino cores only"
+#endif
+
+extern "C" {
+
+void platform_log(const char *format, ...) {
+  char message[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(message, sizeof(message), format, args);
+  va_end(args);
+  Serial.print(message);
+}
+
+void platform_log_line(const char *message) {
+  Serial.println(message);
+}
+
+uint32_t platform_millis(void) {
+  return millis();
+}
+
+void platform_delay(uint32_t milliseconds) {
+  delay(milliseconds);
+}
+
+void platform_delay_us(uint32_t microseconds) {
+  delayMicroseconds(microseconds);
+}
+
+void platform_pin_output(uint8_t pin) {
+  pinMode(pin, OUTPUT);
+}
+
+void platform_pin_input(uint8_t pin, bool pullup) {
+  pinMode(pin, pullup ? INPUT_PULLUP : INPUT);
+}
+
+bool platform_digital_read(uint8_t pin) {
+  return digitalRead(pin) == HIGH;
+}
+
+void platform_digital_write(uint8_t pin, bool high) {
+  digitalWrite(pin, high ? HIGH : LOW);
+}
+
+bool board_init_gpio(void) {
+#if DROPBOX_FEATURE_HEARTBEAT
+  platform_pin_output(HB_LED);
+#endif
+#if DROPBOX_FEATURE_COILS
+  platform_pin_output(LED_A);
+  platform_pin_output(LED_B);
+#endif
+#if DROPBOX_FEATURE_ENCODER_SENSOR
+#if defined(ARDUINO_ARCH_RP2040)
+  platform_pin_input(ENCODER_SWITCH, true);
+#else
+  platform_pin_input(ENCODER_SWITCH, false);
+#endif
+#endif
+#if DROPBOX_FEATURE_SAFETY_SENSOR
+#if defined(ARDUINO_ARCH_RP2040)
+  platform_pin_input(SAFETY_SWITCH, true);
+#else
+  platform_pin_input(SAFETY_SWITCH, false);
+#endif
+#endif
+  return true;
+}
+
+bool board_i2c_init(void) {
+#if defined(ARDUINO_ARCH_RP2040)
+  bool ok_sda = PLATFORM_I2C_BUS.setSDA(I2C_SDA);
+  bool ok_scl = PLATFORM_I2C_BUS.setSCL(I2C_SCL);
+  if (!ok_sda || !ok_scl) {
+    platform_log("[I2C] BAD PIN: SDA %s, SCL %s -- wrong bus object?\n",
+                 ok_sda ? "ok" : "REJECTED",
+                 ok_scl ? "ok" : "REJECTED");
+  }
+  PLATFORM_I2C_BUS.begin();
+  PLATFORM_I2C_BUS.setClock(I2C_HZ);
+  return ok_sda && ok_scl;
+#else
+  if (!PLATFORM_I2C_BUS.begin(I2C_SDA, I2C_SCL, I2C_HZ)) {
+    platform_log_line("[I2C] ESP32 Wire.begin failed");
+    return false;
+  }
+  return true;
+#endif
+}
+
+bool board_storage_init(size_t bytes) {
+#if defined(ARDUINO_ARCH_RP2040)
+  EEPROM.begin(bytes);
+  return true;
+#else
+  return EEPROM.begin(bytes);
+#endif
+}
+
+void board_storage_read(size_t address, void *data, size_t length) {
+  uint8_t *bytes = (uint8_t *)data;
+  for (size_t i = 0; i < length; i++) {
+    bytes[i] = EEPROM.read(address + i);
+  }
+}
+
+void board_storage_write(size_t address, const void *data, size_t length) {
+  const uint8_t *bytes = (const uint8_t *)data;
+  for (size_t i = 0; i < length; i++) {
+    EEPROM.write(address + i, bytes[i]);
+  }
+}
+
+bool board_storage_commit(void) {
+  return EEPROM.commit();
+}
+
+void platform_i2c_begin_transmission(uint8_t address) {
+  PLATFORM_I2C_BUS.beginTransmission(address);
+}
+
+size_t platform_i2c_write(uint8_t value) {
+  return PLATFORM_I2C_BUS.write(value);
+}
+
+size_t platform_i2c_write_bytes(const uint8_t *data, size_t length) {
+  return PLATFORM_I2C_BUS.write(data, length);
+}
+
+int platform_i2c_end_transmission(bool send_stop) {
+  return PLATFORM_I2C_BUS.endTransmission(send_stop);
+}
+
+size_t platform_i2c_request_from(uint8_t address, size_t length) {
+  return PLATFORM_I2C_BUS.requestFrom(address, (uint8_t)length);
+}
+
+int platform_i2c_read(void) {
+  return PLATFORM_I2C_BUS.read();
+}
+
+}

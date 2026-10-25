@@ -1,12 +1,11 @@
 #include "weft_sense.h"
-
-#include <Arduino.h>
+#include "platform_api.h"
 
 #if DROPBOX_FEATURE_WEFT_SENSE
 #error "Weft sensing requires configured board pins and sensor polarity"
 #else
-bool weft_sense_init() {
-  Serial.println("[WEFT] unavailable: feature is disabled");
+bool weft_sense_init(void) {
+  platform_log_line("[WEFT] unavailable: feature is disabled");
   return false;
 }
 

@@ -1,12 +1,11 @@
 #include "warp_sense.h"
-
-#include <Arduino.h>
+#include "platform_api.h"
 
 #if DROPBOX_FEATURE_WARP_SENSE
 #error "Warp sensing requires configured board pins and sensor polarity"
 #else
-bool warp_sense_init() {
-  Serial.println("[WARP] unavailable: feature is disabled");
+bool warp_sense_init(void) {
+  platform_log_line("[WARP] unavailable: feature is disabled");
   return false;
 }
 

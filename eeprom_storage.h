@@ -2,6 +2,10 @@
 
 #include "dropbox_state.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 extern bool run_state_dirty;
 #endif
@@ -9,32 +13,36 @@ extern bool run_state_dirty;
 #if DROPBOX_FEATURE_DESIGN_STORAGE
 extern const size_t DESIGN_STORAGE_BYTES;
 /** Persist the active design through the board's EEPROM emulation. */
-bool design_save_flash();
+bool design_save_flash(void);
 /** Load and validate the saved design before making it active. */
-bool design_load_flash();
+bool design_load_flash(void);
 #else
 /** Report that design persistence is unavailable when disabled. */
-inline bool design_save_flash() { return false; }
+inline bool design_save_flash(void) { return false; }
 /** Report that no saved design is available when persistence is disabled. */
-inline bool design_load_flash() { return false; }
+inline bool design_load_flash(void) { return false; }
 #endif
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 /** Mark the current run position for persistence on the next loop pass. */
-void mark_run_state_dirty();
+void mark_run_state_dirty(void);
 /** Verify that the external run-state EEPROM is writable and readable. */
-bool eeprom_self_test();
+bool eeprom_self_test(void);
 /** Append the current run position to the external EEPROM log. */
-bool runstate_save();
+bool runstate_save(void);
 /** Restore the newest valid run-position record from the external EEPROM. */
-bool runstate_load_latest();
+bool runstate_load_latest(void);
 #else
 /** Ignore run-state dirty marks when run-state persistence is disabled. */
-inline void mark_run_state_dirty() {}
+inline void mark_run_state_dirty(void) {}
 /** Report that the external EEPROM self-test is unavailable. */
-inline bool eeprom_self_test() { return false; }
+inline bool eeprom_self_test(void) { return false; }
 /** Report that run-state persistence is disabled. */
-inline bool runstate_save() { return false; }
+inline bool runstate_save(void) { return false; }
 /** Report that no run-state record is available when persistence is disabled. */
-inline bool runstate_load_latest() { return false; }
+inline bool runstate_load_latest(void) { return false; }
+#endif
+
+#ifdef __cplusplus
+}
 #endif
