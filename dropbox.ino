@@ -551,7 +551,9 @@ void setup()
 	Serial.println("\n=================================================");
 	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + 20x4\n",
 		      DROPBOX_PRODUCT_NAME);
+#if DROPBOX_FEATURE_FIRMWARE_VERSION
 	Serial.printf("  Firmware version: %s\n", DROPBOX_FIRMWARE_VERSION);
+#endif
 	Serial.println("=================================================");
 
 	if (!board_filesystem_init())

@@ -29,6 +29,7 @@ include/features/
 models/
     Product feature profiles. Each profile describes the feature macros
     enabled for a product, for example basic_dropbox.h.
+    Firmware version reporting is enabled in all product profiles.
 
 src/features/
     C implementation files grouped by feature:
