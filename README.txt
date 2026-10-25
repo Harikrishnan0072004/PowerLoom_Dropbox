@@ -74,7 +74,7 @@ PowerShell or a Visual Studio Developer PowerShell in the project root.
 
 Configure and build the default basic_dropbox profile for RP2040:
 
-    cmake -S . -B build -G "Visual Studio 17 2022"
+    cmake -B build -DDROPBOX_ARCH="RP2040" -DDROPBOX_MODEL="basic_dropbox"
     cmake --build build --config Release
 
 The default target builds the feature modules as a C static library named
@@ -83,8 +83,7 @@ architecture is RP2040.
 
 Select another product model:
 
-    cmake -S . -B build-advanced -G "Visual Studio 17 2022" `
-      -DDROPBOX_MODEL=advanced_dropbox
+    cmake -B build -DDROPBOX_ARCH="RP2040" -DDROPBOX_MODEL="advanced_dropbox"
     cmake --build build-advanced --config Release
 
 Select the ESP32 architecture:
