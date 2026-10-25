@@ -204,8 +204,7 @@ void program_design() {
   PatternBlock previous_spec[MAX_BLOCKS];
   for (int i = 0; i < previous_count; i++) previous_spec[i] = design_spec[i];
 
-  coil_release(LED_A);
-  coil_release(LED_B);
+  coil_release_active();
   display_box_number(-1);
 
   spec_count = 0;
@@ -495,8 +494,7 @@ void loop() {
 #if DROPBOX_FEATURE_SAFETY_SENSOR
   if (sensor_safety_is_active() && machine_state != ST_JAM) {
     machine_state = ST_JAM;
-    coil_release(LED_A);
-    coil_release(LED_B);
+    coil_release_active();
     display_box_number(-1);
     lcd_show_jam();
     mark_run_state_dirty();
@@ -528,8 +526,7 @@ void loop() {
       pick_incremented_flag = true;
       last_degree_ms        = millis();
       if (sensor_encoder_is_high()) {
-        coil_release(LED_A);
-        coil_release(LED_B);
+        coil_release_active();
       }
       last_switch_state     = sensor_encoder_is_high();
       Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
@@ -600,9 +597,8 @@ void loop() {
         update_outputs(current_pick_index);
       }
     } else if (last_switch_state == false && cur == true) {
-      Serial.printf("low to High\n");       
-      coil_release(LED_A);
-      coil_release(LED_B);
+      Serial.printf("low to High\n");
+      coil_release_active();
     }
     last_switch_state = cur;
 #endif

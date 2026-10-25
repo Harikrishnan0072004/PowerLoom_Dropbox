@@ -27,6 +27,8 @@ inline void display_box_number(int) {}
 void coil_pulse(uint8_t pin);
 /** De-energize one selected box-transition output. */
 void coil_release(uint8_t pin);
+/** Release only the coils currently energized by a box transition. */
+void coil_release_active();
 /** Apply the output combination associated with a box transition. */
 void coil_apply_transition(int from_box, int to_box);
 enum {
@@ -40,5 +42,6 @@ enum {
 #else
 inline void coil_pulse(uint8_t) {}
 inline void coil_release(uint8_t) {}
+inline void coil_release_active() {}
 inline void coil_apply_transition(int, int) {}
 #endif

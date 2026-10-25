@@ -40,13 +40,24 @@ void display_box_number(int box) {
 #endif
 
 #if DROPBOX_FEATURE_COILS
+namespace {
+bool coil_a_energized = false;
+bool coil_b_energized = false;
+}
+
 void coil_pulse(uint8_t pin) {
   digitalWrite(pin, HIGH);
-  
 }
 
 void coil_release(uint8_t pin) {
   digitalWrite(pin, LOW);
+}
+
+void coil_release_active() {
+  if (coil_a_energized) coil_release(LED_A);
+  if (coil_b_energized) coil_release(LED_B);
+  coil_a_energized = false;
+  coil_b_energized = false;
 }
 
 void coil_apply_transition(int from_box, int to_box) {
@@ -64,15 +75,11 @@ void coil_apply_transition(int from_box, int to_box) {
     pulse_b = true;
   }
 
-  if (pulse_a) {
-    coil_pulse(LED_A);
-  } else {
-    coil_release(LED_A);
-  }
-  if (pulse_b) {
-    coil_pulse(LED_B);
-  } else {
-    coil_release(LED_B);
-  }
+  if (!pulse_a && coil_a_energized) coil_release(LED_A);
+  if (!pulse_b && coil_b_energized) coil_release(LED_B);
+  if (pulse_a) coil_pulse(LED_A);
+  if (pulse_b) coil_pulse(LED_B);
+  coil_a_energized = pulse_a;
+  coil_b_energized = pulse_b;
 }
 #endif
