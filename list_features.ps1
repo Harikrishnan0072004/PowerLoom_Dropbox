@@ -1,9 +1,63 @@
+<#
+.SYNOPSIS
+Lists enabled features for a Dropbox product profile.
+
+.DESCRIPTION
+Product profiles are discovered from DROPBOX_MODEL_* identifiers in
+feature_macros.h. Each model must have a matching <model_name>.h profile file.
+Use -Model to select a product, or leave it as "configured" to use the
+default model from feature_macros.h.
+
+.PARAMETER Model
+Product model name, such as basic_dropbox, advanced_dropbox, or latest_dropbox.
+Any model with a matching profile file is supported. Defaults to "configured".
+
+.PARAMETER Overrides
+Optional feature values to override for this listing. Values must be 0 or 1.
+Feature names may include or omit the DROPBOX_FEATURE_ prefix.
+
+.PARAMETER ShowDisabled
+Also list features that are disabled.
+
+.PARAMETER ListModels
+List all product models with matching profile files.
+
+.PARAMETER Help
+Display this help text.
+
+.EXAMPLE
+.\list_features.ps1
+Lists features for the model configured in feature_macros.h.
+
+.EXAMPLE
+.\list_features.ps1 -Model advanced_dropbox -ShowDisabled
+Lists enabled and disabled features for advanced_dropbox.
+
+.EXAMPLE
+.\list_features.ps1 -Model latest_dropbox -Overrides @{ WIFI = 0 }
+Lists latest_dropbox features with WIFI overridden to disabled.
+
+.EXAMPLE
+.\list_features.ps1 -ListModels
+Lists all available product models.
+
+.EXAMPLE
+Get-Help .\list_features.ps1 -Full
+Displays the full script help.
+#>
+
 param(
-	[ValidateSet("configured", "basic_dropbox", "advanced_dropbox", "latest_dropbox")]
 	[string]$Model = "configured",
 	[hashtable]$Overrides = @{},
-	[switch]$ShowDisabled
+	[switch]$ShowDisabled,
+	[switch]$ListModels,
+	[switch]$Help
 )
+
+if ($Help) {
+	Get-Help $PSCommandPath -Full
+	return
+}
 
 $ErrorActionPreference = "Stop"
 $configPath = Join-Path $PSScriptRoot "feature_macros.h"
@@ -22,6 +76,29 @@ if ($modelValues.Count -eq 0) {
 	throw "Could not read model identifiers from feature_macros.h"
 }
 
+$availableModels = @{}
+foreach ($modelMacro in $modelValues.Keys) {
+	$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()
+	$profilePath = Join-Path $PSScriptRoot "$modelName.h"
+	if (Test-Path -LiteralPath $profilePath) {
+		$availableModels[$modelName] = @{
+			Macro = $modelMacro
+			Value = $modelValues[$modelMacro]
+			ProfilePath = $profilePath
+		}
+	}
+}
+if ($availableModels.Count -eq 0) {
+	throw "No product profiles matching model identifiers were found beside feature_macros.h"
+}
+
+if ($ListModels) {
+	foreach ($modelName in ($availableModels.Keys | Sort-Object)) {
+		Write-Output "$modelName (model value $($availableModels[$modelName].Value))"
+	}
+	return
+}
+
 $configuredMatch = [regex]::Match(
 	$config,
 	'(?ms)^#ifndef\s+DROPBOX_MODEL\s*\r?\n#define\s+DROPBOX_MODEL\s+(\w+)'
@@ -31,19 +108,18 @@ if ($Model -eq "configured") {
 		throw "Could not determine the default model from feature_macros.h"
 	}
 	$modelMacro = $configuredMatch.Groups[1].Value
+	$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()
 } else {
-	$modelMacro = "DROPBOX_MODEL_$($Model.ToUpperInvariant())"
+	$modelName = $Model.ToLowerInvariant()
 }
 
-if (-not $modelValues.ContainsKey($modelMacro)) {
-	throw "Unknown model: $Model"
+if (-not $availableModels.ContainsKey($modelName)) {
+	$modelChoices = ($availableModels.Keys | Sort-Object) -join ", "
+	throw "Unknown or unavailable product '$Model'. Available products: $modelChoices"
 }
-$modelValue = $modelValues[$modelMacro]
-$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()
-$profilePath = Join-Path $PSScriptRoot "$modelName.h"
-if (-not (Test-Path -LiteralPath $profilePath)) {
-	throw "Feature profile not found: $profilePath"
-}
+$modelMacro = $availableModels[$modelName].Macro
+$modelValue = $availableModels[$modelName].Value
+$profilePath = $availableModels[$modelName].ProfilePath
 $profile = Get-Content -LiteralPath $profilePath -Raw
 
 $features = @{}
