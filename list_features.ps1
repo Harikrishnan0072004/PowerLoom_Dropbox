@@ -1,5 +1,5 @@
 param(
-	[ValidateSet("configured", "loom", "simulation")]
+	[ValidateSet("configured", "basic_dropbox", "advanced_dropbox", "latest_dropbox")]
 	[string]$Model = "configured",
 	[hashtable]$Overrides = @{},
 	[switch]$ShowDisabled
@@ -12,18 +12,16 @@ if (-not (Test-Path -LiteralPath $configPath)) {
 }
 
 $config = Get-Content -LiteralPath $configPath -Raw
-$loomValueMatch = [regex]::Match(
-	$config, '(?m)^#define\s+DROPBOX_MODEL_LOOM_ENGINE\s+(\d+)'
-)
-$simulationValueMatch = [regex]::Match(
-	$config, '(?m)^#define\s+DROPBOX_MODEL_SIMULATION\s+(\d+)'
-)
-if (-not $loomValueMatch.Success -or -not $simulationValueMatch.Success) {
+$modelValues = @{}
+foreach ($match in [regex]::Matches(
+	$config, '(?m)^#define\s+(DROPBOX_MODEL_[A-Z0-9_]+)\s+(\d+)'
+)) {
+	$modelValues[$match.Groups[1].Value] = $match.Groups[2].Value
+}
+if ($modelValues.Count -eq 0) {
 	throw "Could not read model identifiers from feature_macros.h"
 }
 
-$loomValue = $loomValueMatch.Groups[1].Value
-$simulationValue = $simulationValueMatch.Groups[1].Value
 $configuredMatch = [regex]::Match(
 	$config,
 	'(?ms)^#ifndef\s+DROPBOX_MODEL\s*\r?\n#define\s+DROPBOX_MODEL\s+(\w+)'
@@ -32,28 +30,21 @@ if ($Model -eq "configured") {
 	if (-not $configuredMatch.Success) {
 		throw "Could not determine the default model from feature_macros.h"
 	}
-	$Model = switch ($configuredMatch.Groups[1].Value) {
-		"DROPBOX_MODEL_LOOM_ENGINE" { "loom" }
-		"DROPBOX_MODEL_SIMULATION" { "simulation" }
-		default { throw "Unsupported configured model: $($_)" }
-	}
-}
-
-$profilePattern = '(?ms)^#if\s+DROPBOX_MODEL\s*==\s*DROPBOX_MODEL_LOOM_ENGINE\s*\r?\n(.*?)^#elif\s+DROPBOX_MODEL\s*==\s*DROPBOX_MODEL_SIMULATION\s*\r?\n(.*?)^#else'
-$profileMatch = [regex]::Match($config, $profilePattern)
-if (-not $profileMatch.Success) {
-	throw "Could not find model feature profiles in feature_macros.h"
-}
-
-if ($Model -eq "loom") {
-	$modelName = "TilT LOOM ENGINE"
-	$modelValue = $loomValue
-	$profile = $profileMatch.Groups[1].Value
+	$modelMacro = $configuredMatch.Groups[1].Value
 } else {
-	$modelName = "TilT LOOM SIMULATION"
-	$modelValue = $simulationValue
-	$profile = $profileMatch.Groups[2].Value
+	$modelMacro = "DROPBOX_MODEL_$($Model.ToUpperInvariant())"
 }
+
+if (-not $modelValues.ContainsKey($modelMacro)) {
+	throw "Unknown model: $Model"
+}
+$modelValue = $modelValues[$modelMacro]
+$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()
+$profilePath = Join-Path $PSScriptRoot "$modelName.h"
+if (-not (Test-Path -LiteralPath $profilePath)) {
+	throw "Feature profile not found: $profilePath"
+}
+$profile = Get-Content -LiteralPath $profilePath -Raw
 
 $features = @{}
 $featurePattern = '(?m)^#ifndef\s+(DROPBOX_FEATURE_[A-Z0-9_]+)\s*\r?\n#define\s+\1\s+([01])\s*$'
