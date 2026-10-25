@@ -18,6 +18,42 @@
 #error "Unsupported DROPBOX_MODEL; select basic, advanced, or latest Dropbox"
 #endif
 
+#if defined(ARDUINO_ARCH_RP2040)
+#include "board_rp2040.h"
+#elif defined(ARDUINO_ARCH_ESP32)
+#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
+#include "board_esp32_s3_wroom1.h"
+#else
+#include "board_esp32_wroom.h"
+#endif
+#endif
+
+#if defined(DROPBOX_BOARD_HAS_WIFI) && !DROPBOX_BOARD_HAS_WIFI
+#undef DROPBOX_FEATURE_WIFI
+#define DROPBOX_FEATURE_WIFI 0
+#endif
+#if defined(DROPBOX_BOARD_HAS_BLE) && !DROPBOX_BOARD_HAS_BLE
+#undef DROPBOX_FEATURE_BLE
+#define DROPBOX_FEATURE_BLE 0
+#endif
+#if defined(DROPBOX_BOARD_HAS_OTA) && !DROPBOX_BOARD_HAS_OTA
+#undef DROPBOX_FEATURE_OTA
+#define DROPBOX_FEATURE_OTA 0
+#endif
+#if defined(DROPBOX_BOARD_HAS_USB_MASS_STORAGE) && \
+	!DROPBOX_BOARD_HAS_USB_MASS_STORAGE
+#undef DROPBOX_FEATURE_USB_MASS_STORAGE
+#define DROPBOX_FEATURE_USB_MASS_STORAGE 0
+#endif
+#if defined(DROPBOX_BOARD_HAS_WARP_SENSE) && !DROPBOX_BOARD_HAS_WARP_SENSE
+#undef DROPBOX_FEATURE_WARP_SENSE
+#define DROPBOX_FEATURE_WARP_SENSE 0
+#endif
+#if defined(DROPBOX_BOARD_HAS_WEFT_SENSE) && !DROPBOX_BOARD_HAS_WEFT_SENSE
+#undef DROPBOX_FEATURE_WEFT_SENSE
+#define DROPBOX_FEATURE_WEFT_SENSE 0
+#endif
+
 #include "product_config.h"
 
 #define BCD_BLANK 15

@@ -14,7 +14,7 @@ docs/
 include/
     Shared project headers and configuration headers.
     board_esp32_wroom.h, board_esp32_s3_wroom1.h, and board_rp2040.h
-    contain board-specific GPIO assignments.
+    contain board-specific GPIO assignments and feature capabilities.
     boot_banner.h contains the configurable LCD startup banner.
     firmware_version.h provides the default firmware semantic version.
 
@@ -28,7 +28,8 @@ include/features/
 
 models/
     Product feature profiles. Each profile describes the feature macros
-    enabled for a product, for example basic_dropbox.h.
+    requested for a product, for example basic_dropbox.h. Unsupported
+    chipset-dependent features are disabled by the selected board header.
     Firmware version reporting is enabled in all product profiles.
 
 src/features/
@@ -72,36 +73,21 @@ Requirements:
 WINDOWS
 -------
 
-On Windows 11, install CMake and Visual Studio 2022 Build Tools with the
-"Desktop development with C++" workload. Arduino CLI must also be installed
-and available in PowerShell's PATH to build flashable images. Open PowerShell
-in the project root.
+  cmake -S . -B build/firmware-mingw64 -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON -DDROPBOX_MODEL=advanced_dropbox
+  cmake --build build/firmware-mingw64 --target firmware_rp2040
+  cmake --build build/firmware-mingw64 --target firmware_esp32_wroom
+  cmake --build build/firmware-mingw64 --target firmware_esp32_s3
+  
 
-Configure and build the C feature library:
-
-    cmake -S . -B build\win11 -G "Visual Studio 17 2022" -A x64 `
-      -DDROPBOX_ARCH=RP2040 -DDROPBOX_MODEL=basic_dropbox
-    cmake --build build\win11 --config Release
-
-Build flashable images for all three boards:
-
-    cmake -S . -B build\win11-firmware -G "Visual Studio 17 2022" -A x64 `
-      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
-      -DDROPBOX_MODEL=basic_dropbox
-    cmake --build build\win11-firmware --target firmware_all `
-      --config Release --parallel 1
-
-Build an individual image by replacing `firmware_all` with one of:
-`firmware_rp2040`, `firmware_esp32_wroom`, or `firmware_esp32_s3`.
-If Arduino CLI is not on PATH, pass its full path during configuration:
-
-    cmake -S . -B build\win11-firmware -G "Visual Studio 17 2022" `
-      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
-      -DDROPBOX_MODEL=basic_dropbox `
-      "-DDROPBOX_ARDUINO_CLI=C:\path\to\arduino-cli.exe"
-
-Use a separate build directory when switching product models or build
-configurations. `basic_dropbox` is the currently buildable profile.
+  cmake -S . -B build/firmware-mingw64 -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON -DDROPBOX_MODEL=basic_dropbox
+  cmake --build build/firmware-mingw64 --target firmware_rp2040
+  cmake --build build/firmware-mingw64 --target firmware_esp32_wroom
+  cmake --build build/firmware-mingw64 --target firmware_esp32_s3
+  
+  cmake -S . -B build/firmware-mingw64 -G Ninja -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON -DDROPBOX_MODEL=latest_dropbox
+  cmake --build build/firmware-mingw64 --target firmware_rp2040
+  cmake --build build/firmware-mingw64 --target firmware_esp32_wroom
+  cmake --build build/firmware-mingw64 --target firmware_esp32_s3
 
 LINUX (UBUNTU)
 --------------
@@ -134,8 +120,9 @@ If Arduino CLI is not on PATH, add
 
 Product profiles are selected with `DROPBOX_MODEL` (for example,
 `-DDROPBOX_MODEL=basic_dropbox`) and board architecture with `DROPBOX_ARCH`
-(`RP2040`, `ESP32`, or `ESP32-S3`). Advanced and latest profiles currently
-enable optional backends that are not implemented and will fail compilation.
+(`RP2040`, `ESP32`, or `ESP32-S3`). Board capability declarations disable
+profile features that do not have a supported backend for the selected
+chipset; see `docs/cmake-build.md` for the current capability list.
 
 
 FLASHING TO BOARDS

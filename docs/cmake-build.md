@@ -34,9 +34,17 @@ The ESP32-S3-WROOM-1 target selects its pin map from
 `include/board_esp32_s3_wroom1.h`. When using the Espressif Arduino core,
 `board_config.h` selects it automatically from the ESP32-S3 target macro.
 
-The advanced and latest profiles currently enable optional backends that
-report compile-time errors until their platform implementations are provided.
-The basic profile is the currently buildable model configuration.
+Model profiles request features, while the selected board header supplies
+chipset capabilities. `feature_macros.h` disables requested Wi-Fi, BLE, OTA,
+USB mass-storage, warp-sense, and weft-sense features when the board does not
+provide the corresponding supported backend. For example, RP2040 disables
+Wi-Fi, BLE, and OTA even when a product profile requests them. BLE, USB
+mass-storage, warp-sense, and weft-sense are currently disabled on all boards
+because their board backends are not implemented.
+
+The basic profile is the currently tested model configuration. Board
+capability gating keeps unsupported optional backends disabled in the
+effective feature set for all profiles.
 
 The startup LCD banner defaults to `TilT Pvt Ltd` and is shown for two seconds.
 Change `DROPBOX_BOOTUP_BANNER` in `include/boot_banner.h` to customize it.

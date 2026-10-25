@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../include/feature_macros.h"
 #include "../../include/board_config.h"
 #include "../../include/platform_api.h"
 

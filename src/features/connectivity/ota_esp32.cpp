@@ -1,4 +1,5 @@
 #include "../../../include/features/connectivity/ota.h"
+#include "../../../include/feature_macros.h"
 #include "../../../include/board_config.h"
 #include "../../../include/firmware_version.h"
 #include "../../../include/platform_api.h"

@@ -1,8 +1,14 @@
 #pragma once
 
-#include "feature_macros.h"
 #include <stddef.h>
 #include <stdint.h>
+
+#define DROPBOX_BOARD_HAS_WIFI 0
+#define DROPBOX_BOARD_HAS_BLE 0
+#define DROPBOX_BOARD_HAS_OTA 0
+#define DROPBOX_BOARD_HAS_USB_MASS_STORAGE 0
+#define DROPBOX_BOARD_HAS_WARP_SENSE 0
+#define DROPBOX_BOARD_HAS_WEFT_SENSE 0
 
 #define SAFETY_SWITCH 19
 #define ENCODER_SWITCH 18
