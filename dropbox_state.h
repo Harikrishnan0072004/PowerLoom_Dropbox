@@ -8,26 +8,26 @@
 #include "platform_api.h"
 
 typedef struct PatternBlock {
-  int box;
-  int picks;
+	int box;
+	int picks;
 } PatternBlock;
 
 typedef struct DesignStorage {
-  uint32_t magic;
-  uint16_t version;
-  uint16_t count;
-  PatternBlock blocks[MAX_BLOCKS];
-  uint32_t checksum;
+	uint32_t magic;
+	uint16_t version;
+	uint16_t count;
+	PatternBlock blocks[MAX_BLOCKS];
+	uint32_t checksum;
 } DesignStorage;
 
 typedef struct RunStateRecord {
-  uint32_t magic;
-  uint32_t seq;
-  int32_t pick_index;
-  long picks_woven;
-  uint8_t state;
-  uint8_t _pad[3];
-  uint32_t checksum;
+	uint32_t magic;
+	uint32_t seq;
+	int32_t pick_index;
+	long picks_woven;
+	uint8_t state;
+	uint8_t _pad[3];
+	uint32_t checksum;
 } RunStateRecord;
 
 typedef enum MachineState { ST_RUN, ST_JAM } MachineState;
@@ -36,12 +36,12 @@ typedef enum MachineState { ST_RUN, ST_JAM } MachineState;
 extern "C" {
 #endif
 
-extern const size_t DESIGN_STORAGE_BYTES;
+extern const size_t design_storage_bytes;
 extern PatternBlock design_spec[MAX_BLOCKS];
 extern int spec_count;
-extern int SHUTTLE_PATTERN[MAX_PICKS_TOTAL];
-extern int SHUTTLE_SET_POS[MAX_PICKS_TOTAL];
-extern int SHUTTLE_SET_LEN[MAX_PICKS_TOTAL];
+extern int shuttle_pattern[MAX_PICKS_TOTAL];
+extern int shuttle_set_pos[MAX_PICKS_TOTAL];
+extern int shuttle_set_len[MAX_PICKS_TOTAL];
 extern int total_picks;
 extern int current_pick_index;
 extern long picks_woven;

@@ -8,607 +8,713 @@
 #include "led_handling.h"
 #include "sensor_handling.h"
 
-const char KEYMAP[KP_ROWS][KP_COLS] = {
-  {'1', '2', '3', '4'},  
-  {'5', '6', '7', '8'},  
-  {'9', '0', '*', 'L'}, 
-  {'B', 'R', '#', 'A'}   
-};
-const PatternBlock DEFAULT_SPEC[] = {
-  {1, 80}, {2, 4}, {1, 4}, {2, 2}, {3, 30}, {2, 2},{4,10},
-  {1, 2},  {2, 2}, {3, 30}, {2, 2}, {1, 4},  {2, 4},{4, 20}
-};
-const int DEFAULT_SPEC_COUNT = sizeof(DEFAULT_SPEC) / sizeof(DEFAULT_SPEC[0]);
+const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
+				       {'5', '6', '7', '8'},
+				       {'9', '0', '*', 'L'},
+				       {'B', 'R', '#', 'A'}};
+const PatternBlock default_spec[] = {{1, 80}, {2, 4},  {1, 4}, {2, 2}, {3, 30},
+				     {2, 2},  {4, 10}, {1, 2}, {2, 2}, {3, 30},
+				     {2, 2},  {1, 4},  {2, 4}, {4, 20}};
+const int default_spec_count = sizeof(default_spec) / sizeof(default_spec[0]);
 
 PatternBlock design_spec[MAX_BLOCKS];
 int spec_count = 0;
 
-int SHUTTLE_PATTERN[MAX_PICKS_TOTAL];
-int SHUTTLE_SET_POS[MAX_PICKS_TOTAL];
-int SHUTTLE_SET_LEN[MAX_PICKS_TOTAL];
+int shuttle_pattern[MAX_PICKS_TOTAL];
+int shuttle_set_pos[MAX_PICKS_TOTAL];
+int shuttle_set_len[MAX_PICKS_TOTAL];
 int total_picks = 0;
 
-int  current_pick_index    = 0;
-long picks_woven           = 0;
+int current_pick_index = 0;
+long picks_woven = 0;
 
-bool last_switch_state     = true;
-int  virtual_crank_angle   = 0;
+bool last_switch_state = true;
+int virtual_crank_angle = 0;
 bool pick_incremented_flag = false;
 
-uint32_t ms_per_degree  = 3;
+uint32_t ms_per_degree = 3;
 uint32_t last_degree_ms = 0;
 
 MachineState machine_state = ST_RUN;
 
 /** Return the human-readable name for a box number. */
-const char* box_label(int box) {
-  switch (box) {
-    case 1: return "Base Level";
-    case 2: return "Lift +1";
-    case 3: return "Lift +2";
-    case 4: return "Full Lift";
-    default: return "";
-  }
+const char *box_label(int box)
+{
+	switch (box) {
+	case 1:
+		return "Base Level";
+	case 2:
+		return "Lift +1";
+	case 3:
+		return "Lift +2";
+	case 4:
+		return "Full Lift";
+	default:
+		return "";
+	}
 }
 
 /** Initialize keypad rows as high-impedance and columns as pulled-up inputs. */
-void keypad_init() {
+void keypad_init()
+{
 #if DROPBOX_FEATURE_KEYPAD
-  for (int r = 0; r < KP_ROWS; r++) {
-    pinMode(KP_ROW_PINS[r], OUTPUT);
-    digitalWrite(KP_ROW_PINS[r], LOW);
-    pinMode(KP_ROW_PINS[r], INPUT);
-  }
-  for (int c = 0; c < KP_COLS; c++)
-    pinMode(KP_COL_PINS[c], INPUT_PULLUP);
+	for (int r = 0; r < KP_ROWS; r++) {
+		pinMode(kp_row_pins[r], OUTPUT);
+		digitalWrite(kp_row_pins[r], LOW);
+		pinMode(kp_row_pins[r], INPUT);
+	}
+	for (int c = 0; c < KP_COLS; c++)
+		pinMode(kp_col_pins[c], INPUT_PULLUP);
 #endif
 }
 
 /** Scan the keypad matrix once and return the first currently pressed key. */
-char keypad_scan_raw() {
+char keypad_scan_raw()
+{
 #if DROPBOX_FEATURE_KEYPAD
-  for (int r = 0; r < KP_ROWS; r++) {
-    pinMode(KP_ROW_PINS[r], OUTPUT);
-    delayMicroseconds(5);
-    for (int c = 0; c < KP_COLS; c++) {
-      if (digitalRead(KP_COL_PINS[c]) == LOW) {
-        pinMode(KP_ROW_PINS[r], INPUT);
-        return KEYMAP[r][c];
-      }
-    }
-    pinMode(KP_ROW_PINS[r], INPUT);
-  }
+	for (int r = 0; r < KP_ROWS; r++) {
+		pinMode(kp_row_pins[r], OUTPUT);
+		delayMicroseconds(5);
+		for (int c = 0; c < KP_COLS; c++) {
+			if (digitalRead(kp_col_pins[c]) == LOW) {
+				pinMode(kp_row_pins[r], INPUT);
+				return keymap[r][c];
+			}
+		}
+		pinMode(kp_row_pins[r], INPUT);
+	}
 #endif
-  return 0;
+	return 0;
 }
 
 /** Debounce keypad input and optionally emit repeat events for held keys. */
-char keypad_read(bool allow_repeat) {
+char keypad_read(bool allow_repeat)
+{
 #if DROPBOX_FEATURE_KEYPAD
-  static char     stable      = 0;
-  static char     candidate   = 0;
-  static uint32_t settle_at   = 0;
-  static uint32_t next_repeat = 0;
+	static char stable = 0;
+	static char candidate = 0;
+	static uint32_t settle_at = 0;
+	static uint32_t next_repeat = 0;
 
-  char now = keypad_scan_raw();
-  uint32_t t = millis();
+	char now = keypad_scan_raw();
+	uint32_t t = millis();
 
-  if (now != candidate) {
-    candidate = now;
-    settle_at = t + KEY_DEBOUNCE_MS;
-    return 0;
-  }
-  // Signed subtraction keeps the debounce deadline safe across millis() rollover.
-  if ((int32_t)(t - settle_at) < 0) return 0;
+	if (now != candidate) {
+		candidate = now;
+		settle_at = t + KEY_DEBOUNCE_MS;
+		return 0;
+	}
+	// Signed subtraction keeps the debounce deadline safe across millis()
+	// rollover.
+	if ((int32_t)(t - settle_at) < 0)
+		return 0;
 
-  if (candidate != stable) {
-    stable = candidate;
-    if (stable != 0) {
-      next_repeat = t + KEY_REPEAT_DELAY_MS;
-      Serial.printf("[KEY] '%c' pressed  (state=%d)\n", stable, machine_state);
-      return stable;
-    }
-    return 0;
-  }
+	if (candidate != stable) {
+		stable = candidate;
+		if (stable != 0) {
+			next_repeat = t + KEY_REPEAT_DELAY_MS;
+			Serial.printf("[KEY] '%c' pressed  (state=%d)\n",
+				      stable, machine_state);
+			return stable;
+		}
+		return 0;
+	}
 
-  if (allow_repeat && stable != 0 && (int32_t)(t - next_repeat) >= 0) {
-    next_repeat = t + KEY_REPEAT_RATE_MS;
-    Serial.printf("[KEY] '%c' repeat   (state=%d)\n", stable, machine_state);
-    return stable;
-  }
-  return 0;
+	if (allow_repeat && stable != 0 && (int32_t)(t - next_repeat) >= 0) {
+		next_repeat = t + KEY_REPEAT_RATE_MS;
+		Serial.printf("[KEY] '%c' repeat   (state=%d)\n", stable,
+			      machine_state);
+		return stable;
+	}
+	return 0;
 #else
-  (void)allow_repeat;
-  return 0;
+	(void)allow_repeat;
+	return 0;
 #endif
 }
 
 /** Read one debounced key event without auto-repeat. */
-char keypad_get_key()        { return keypad_read(false); }
+char keypad_get_key()
+{
+	return keypad_read(false);
+}
 /** Read one debounced key event with auto-repeat enabled. */
-char keypad_get_key_repeat() { return keypad_read(true);  }
+char keypad_get_key_repeat()
+{
+	return keypad_read(true);
+}
 
 /** Block until a non-repeating debounced key press is received. */
-char keypad_wait_key() {
-  char k;
-  while ((k = keypad_get_key()) == 0) {}
-  return k;
+char keypad_wait_key()
+{
+	char k;
+	while ((k = keypad_get_key()) == 0) {
+	}
+	return k;
 }
 
 /** Copy the built-in pattern into the active design. */
-void design_load_default() {
-  spec_count = 0;
-  for (int i = 0; i < DEFAULT_SPEC_COUNT && i < MAX_BLOCKS; i++)
-    design_spec[spec_count++] = DEFAULT_SPEC[i];
+void design_load_default()
+{
+	spec_count = 0;
+	for (int i = 0; i < default_spec_count && i < MAX_BLOCKS; i++)
+		design_spec[spec_count++] = default_spec[i];
 }
 
 /** Return the total number of picks represented by the active design. */
-int design_total_picks() {
-  int sum = 0;
-  for (int i = 0; i < spec_count; i++) sum += design_spec[i].picks;
-  return sum;
+int design_total_picks()
+{
+	int sum = 0;
+	for (int i = 0; i < spec_count; i++)
+		sum += design_spec[i].picks;
+	return sum;
 }
 
 /** Expand design blocks into per-pick arrays used by the run loop. */
-bool decompress_pattern() {
-  int index = 0;
-  for (int i = 0; i < spec_count; i++) {
-    for (int p = 0; p < design_spec[i].picks; p++) {
-      if (index >= MAX_PICKS_TOTAL) { total_picks = index; return false; }
-      SHUTTLE_PATTERN[index] = design_spec[i].box;
-      SHUTTLE_SET_POS[index] = p + 1;
-      SHUTTLE_SET_LEN[index] = design_spec[i].picks;
-      index++;
-    }
-  }
-  total_picks = index;
-  return total_picks > 0;
+bool decompress_pattern()
+{
+	int index = 0;
+	for (int i = 0; i < spec_count; i++) {
+		for (int p = 0; p < design_spec[i].picks; p++) {
+			if (index >= MAX_PICKS_TOTAL) {
+				total_picks = index;
+				return false;
+			}
+			shuttle_pattern[index] = design_spec[i].box;
+			shuttle_set_pos[index] = p + 1;
+			shuttle_set_len[index] = design_spec[i].picks;
+			index++;
+		}
+	}
+	total_picks = index;
+	return total_picks > 0;
 }
 
 /** Wrap an arbitrary pick index into the active pattern's valid range. */
-int wrap_pick(int i) {
-  if (total_picks <= 0) return 0;
-  int r = i % total_picks;
-  if (r < 0) r += total_picks;
-  return r;
+int wrap_pick(int i)
+{
+	if (total_picks <= 0)
+		return 0;
+	int r = i % total_picks;
+	if (r < 0)
+		r += total_picks;
+	return r;
 }
 
 /** Print the active compressed design to the serial console. */
-void design_print_serial() {
-  Serial.printf("\n--- DESIGN (%d blocks, %d picks) ---\n",
-                spec_count, design_total_picks());
-  for (int i = 0; i < spec_count; i++)
-    Serial.printf("  Blk %2d : BOX %d x %3d picks  (%s)\n",
-                  i + 1, design_spec[i].box, design_spec[i].picks,
-                  box_label(design_spec[i].box));
-  Serial.println("-----------------------------------");
+void design_print_serial()
+{
+	Serial.printf("\n--- DESIGN (%d blocks, %d picks) ---\n", spec_count,
+		      design_total_picks());
+	for (int i = 0; i < spec_count; i++)
+		Serial.printf("  Blk %2d : BOX %d x %3d picks  (%s)\n", i + 1,
+			      design_spec[i].box, design_spec[i].picks,
+			      box_label(design_spec[i].box));
+	Serial.println("-----------------------------------");
 }
 
 /** Display and log an operator input error for a short interval. */
-void ui_error(const char *msg) {
-  lcd_print_line(3, msg);
-  Serial.printf("[INPUT REJECTED] %s\n", msg);
-  delay(900);
+void ui_error(const char *msg)
+{
+	lcd_print_line(3, msg);
+	Serial.printf("[INPUT REJECTED] %s\n", msg);
+	delay(900);
 }
 
 enum EntryStage { ASK_BOX, ASK_PICKS };
 
 /** Collect a replacement pattern from the operator and save it. */
-void program_design() {
-  EntryStage stage = ASK_BOX;
-  int box = 0, picks = 0;
-  bool dirty = true;
-  char line[LCD_COLS + 1];
+void program_design()
+{
+	EntryStage stage = ASK_BOX;
+	int box = 0, picks = 0;
+	bool dirty = true;
+	char line[LCD_COLS + 1];
 
-  int previous_count = spec_count;
-  PatternBlock previous_spec[MAX_BLOCKS];
-  for (int i = 0; i < previous_count; i++) previous_spec[i] = design_spec[i];
+	int previous_count = spec_count;
+	PatternBlock previous_spec[MAX_BLOCKS];
+	for (int i = 0; i < previous_count; i++)
+		previous_spec[i] = design_spec[i];
 
-  coil_release_active();
-  display_box_number(-1);
+	coil_release_active();
+	display_box_number(-1);
 
-  spec_count = 0;
-  Serial.println("\n[PROGRAM MODE] 1-4=box  0-9=picks  #=confirm  *=cancel");
+	spec_count = 0;
+	Serial.println(
+	    "\n[PROGRAM MODE] 1-4=box  0-9=picks  #=confirm  *=cancel");
 
-  while (true) {
-    if (dirty) {
-      if (stage == ASK_BOX) {
-        lcd_print_line(0, "-- PROGRAM DESIGN --");
-        snprintf(line, sizeof(line), "Block %d of %d",
-                 spec_count + 1, MAX_BLOCKS);
-        lcd_print_line(1, line);
-        snprintf(line, sizeof(line), "Total picks: %d", design_total_picks());
-        lcd_print_line(2, line);
-        lcd_print_line(3, "BOX? 1-4 #RUN *BACK");
-      } else {
-        snprintf(line, sizeof(line), "BOX %d  %s", box, box_label(box));
-        lcd_print_line(0, line);
-        lcd_print_line(1, "How many picks?");
-        snprintf(line, sizeof(line), "> %d_", picks);
-        lcd_print_line(2, line);
-        lcd_print_line(3, "#=OK  *=CLR");
-      }
-      dirty = false;
-    }
+	while (true) {
+		if (dirty) {
+			if (stage == ASK_BOX) {
+				lcd_print_line(0, "-- PROGRAM DESIGN --");
+				snprintf(line, sizeof(line), "Block %d of %d",
+					 spec_count + 1, MAX_BLOCKS);
+				lcd_print_line(1, line);
+				snprintf(line, sizeof(line), "Total picks: %d",
+					 design_total_picks());
+				lcd_print_line(2, line);
+				lcd_print_line(3, "BOX? 1-4 #RUN *BACK");
+			} else {
+				snprintf(line, sizeof(line), "BOX %d  %s", box,
+					 box_label(box));
+				lcd_print_line(0, line);
+				lcd_print_line(1, "How many picks?");
+				snprintf(line, sizeof(line), "> %d_", picks);
+				lcd_print_line(2, line);
+				lcd_print_line(3, "#=OK  *=CLR");
+			}
+			dirty = false;
+		}
 
-    char k = keypad_get_key();
-    if (k == 0) continue;
+		char k = keypad_get_key();
+		if (k == 0)
+			continue;
 
-    if (stage == ASK_BOX) {
-      if (k >= '1' && k <= '4') {
-        box = k - '0'; picks = 0; stage = ASK_PICKS; dirty = true;
-      } else if (k == '#') {
-        if (spec_count == 0) { ui_error("EMPTY - add a block"); dirty = true; }
-        else break;
-      } else if (k == '*') {
-        spec_count = previous_count;
-        for (int i = 0; i < spec_count; i++) design_spec[i] = previous_spec[i];
-        Serial.println("[PROGRAM MODE] cancelled -- previous design kept");
-        lcd_print_line(0, "CANCELLED");
-        lcd_print_line(1, "Previous design kept");
-        lcd_print_line(2, "");
-        lcd_print_line(3, "");
-        delay(900);
-        return;
-      } else { ui_error("BOX must be 1-4"); dirty = true; }
-    }
-    else {
-      if (k >= '0' && k <= '9') {
-        int next = picks * 10 + (k - '0');
-        if (next <= MAX_PICKS_PER_BLOCK) { picks = next; dirty = true; }
-        else { ui_error("Max 999 picks"); dirty = true; }
-      }
-      else if (k == '#') {
-        if (picks == 0) {
-          ui_error("Picks must be > 0");
-        } else if (spec_count >= MAX_BLOCKS) {
-          ui_error("Block limit reached");
-        } else if (design_total_picks() + picks > MAX_PICKS_TOTAL) {
-          snprintf(line, sizeof(line), "Over %d pick limit", MAX_PICKS_TOTAL);
-          ui_error(line);
-        } else {
-          design_spec[spec_count].box   = box;
-          design_spec[spec_count].picks = picks;
-          spec_count++;
-          Serial.printf("  stored Blk %2d : BOX %d x %d\n", spec_count, box, picks);
-          stage = ASK_BOX;
-        }
-        dirty = true;
-      }
-      else if (k == '*') {
-        if (picks > 0) picks = 0; else stage = ASK_BOX;
-        dirty = true;
-      }
-    }
-  }
+		if (stage == ASK_BOX) {
+			if (k >= '1' && k <= '4') {
+				box = k - '0';
+				picks = 0;
+				stage = ASK_PICKS;
+				dirty = true;
+			} else if (k == '#') {
+				if (spec_count == 0) {
+					ui_error("EMPTY - add a block");
+					dirty = true;
+				} else
+					break;
+			} else if (k == '*') {
+				spec_count = previous_count;
+				for (int i = 0; i < spec_count; i++)
+					design_spec[i] = previous_spec[i];
+				Serial.println("[PROGRAM MODE] cancelled -- "
+					       "previous design kept");
+				lcd_print_line(0, "CANCELLED");
+				lcd_print_line(1, "Previous design kept");
+				lcd_print_line(2, "");
+				lcd_print_line(3, "");
+				delay(900);
+				return;
+			} else {
+				ui_error("BOX must be 1-4");
+				dirty = true;
+			}
+		} else {
+			if (k >= '0' && k <= '9') {
+				int next = picks * 10 + (k - '0');
+				if (next <= MAX_PICKS_PER_BLOCK) {
+					picks = next;
+					dirty = true;
+				} else {
+					ui_error("Max 999 picks");
+					dirty = true;
+				}
+			} else if (k == '#') {
+				if (picks == 0) {
+					ui_error("Picks must be > 0");
+				} else if (spec_count >= MAX_BLOCKS) {
+					ui_error("Block limit reached");
+				} else if (design_total_picks() + picks >
+					   MAX_PICKS_TOTAL) {
+					snprintf(line, sizeof(line),
+						 "Over %d pick limit",
+						 MAX_PICKS_TOTAL);
+					ui_error(line);
+				} else {
+					design_spec[spec_count].box = box;
+					design_spec[spec_count].picks = picks;
+					spec_count++;
+					Serial.printf(
+					    "  stored Blk %2d : BOX %d x %d\n",
+					    spec_count, box, picks);
+					stage = ASK_BOX;
+				}
+				dirty = true;
+			} else if (k == '*') {
+				if (picks > 0)
+					picks = 0;
+				else
+					stage = ASK_BOX;
+				dirty = true;
+			}
+		}
+	}
 
-  design_print_serial();
-  if (!design_save_flash())
-    lcd_print_line(3, "FLASH SAVE FAILED");
-  lcd_print_line(0, "DESIGN LOADED");
-  snprintf(line, sizeof(line), "Blocks : %d", spec_count);
-  lcd_print_line(1, line);
-  snprintf(line, sizeof(line), "Picks  : %d", design_total_picks());
-  lcd_print_line(2, line);
-  lcd_print_line(3, "");
-  delay(1500);
+	design_print_serial();
+	if (!design_save_flash())
+		lcd_print_line(3, "FLASH SAVE FAILED");
+	lcd_print_line(0, "DESIGN LOADED");
+	snprintf(line, sizeof(line), "Blocks : %d", spec_count);
+	lcd_print_line(1, line);
+	snprintf(line, sizeof(line), "Picks  : %d", design_total_picks());
+	lcd_print_line(2, line);
+	lcd_print_line(3, "");
+	delay(1500);
 }
 
 /** Show the active design two blocks at a time until the operator exits. */
-void design_view() {
-  char line[LCD_COLS + 1];
-  int page = 0;
-  int page_count = (spec_count + 1) / 2;
-  if (page_count < 1) page_count = 1;
-  bool dirty = true;
+void design_view()
+{
+	char line[LCD_COLS + 1];
+	int page = 0;
+	int page_count = (spec_count + 1) / 2;
+	if (page_count < 1)
+		page_count = 1;
+	bool dirty = true;
 
-  while (true) {
-    if (dirty) {
-      lcd_print_line(0, "-- CURRENT DESIGN --");
+	while (true) {
+		if (dirty) {
+			lcd_print_line(0, "-- CURRENT DESIGN --");
 
-      int first = page * 2;
-      if (first < spec_count) {
-        snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 1,
-                 design_spec[first].box, design_spec[first].picks);
-        lcd_print_line(1, line);
-      } else {
-        lcd_print_line(1, "");
-      }
+			int first = page * 2;
+			if (first < spec_count) {
+				snprintf(line, sizeof(line),
+					 "B%02d Box%d x %3d", first + 1,
+					 design_spec[first].box,
+					 design_spec[first].picks);
+				lcd_print_line(1, line);
+			} else {
+				lcd_print_line(1, "");
+			}
 
-      if (first + 1 < spec_count) {
-        snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 2,
-                 design_spec[first + 1].box, design_spec[first + 1].picks);
-        lcd_print_line(2, line);
-      } else {
-        lcd_print_line(2, "");
-      }
+			if (first + 1 < spec_count) {
+				snprintf(line, sizeof(line),
+					 "B%02d Box%d x %3d", first + 2,
+					 design_spec[first + 1].box,
+					 design_spec[first + 1].picks);
+				lcd_print_line(2, line);
+			} else {
+				lcd_print_line(2, "");
+			}
 
-      snprintf(line, sizeof(line), "Pg %d/%d  B<< A>> *Back",
-               page + 1, page_count);
-      lcd_print_line(3, line);
-      dirty = false;
-    }
+			snprintf(line, sizeof(line), "Pg %d/%d  B<< A>> *Back",
+				 page + 1, page_count);
+			lcd_print_line(3, line);
+			dirty = false;
+		}
 
-    char k = keypad_get_key();
-    if (k == '*') return;
-    else if (k == 'A' && page + 1 < page_count) { page++; dirty = true; }
-    else if (k == 'B' && page > 0)               { page--; dirty = true; }
-  }
+		char k = keypad_get_key();
+		if (k == '*')
+			return;
+		else if (k == 'A' && page + 1 < page_count) {
+			page++;
+			dirty = true;
+		} else if (k == 'B' && page > 0) {
+			page--;
+			dirty = true;
+		}
+	}
 }
 
 /** Handle the operator menu for reviewing or replacing the active design. */
-void run_menu() {
-  bool dirty = true;
+void run_menu()
+{
+	bool dirty = true;
 
-  while (true) {
-    if (dirty) {
-      lcd_print_line(0, "-- MENU --");
-      lcd_print_line(1, "1 Current design");
-      lcd_print_line(2, "2 New design");
-      lcd_print_line(3, "3 (soon)   *=Back");
-      dirty = false;
-    }
+	while (true) {
+		if (dirty) {
+			lcd_print_line(0, "-- MENU --");
+			lcd_print_line(1, "1 Current design");
+			lcd_print_line(2, "2 New design");
+			lcd_print_line(3, "3 (soon)   *=Back");
+			dirty = false;
+		}
 
-    char k = keypad_get_key();
-    if (k == '*') return;
+		char k = keypad_get_key();
+		if (k == '*')
+			return;
 
-    else if (k == '1') {
-      design_view();
-      dirty = true;
-    }
-    else if (k == '2') {
-      program_design();
-      if (!decompress_pattern()) {
-        lcd_print_line(0, "DESIGN ERROR");
-        lcd_print_line(1, "Using default");
-        delay(1200);
-        design_load_default();
-        decompress_pattern();
-      }
-      current_pick_index    = 0;
-      picks_woven           = 0;
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
-      last_switch_state     = sensor_encoder_is_high();
-      mark_run_state_dirty();
-      update_outputs(current_pick_index);
-      return;
-    }
-    else if (k == '3') {
-      ui_error("Coming soon");
-      dirty = true;
-    }
-  }
+		else if (k == '1') {
+			design_view();
+			dirty = true;
+		} else if (k == '2') {
+			program_design();
+			if (!decompress_pattern()) {
+				lcd_print_line(0, "DESIGN ERROR");
+				lcd_print_line(1, "Using default");
+				delay(1200);
+				design_load_default();
+				decompress_pattern();
+			}
+			current_pick_index = 0;
+			picks_woven = 0;
+			virtual_crank_angle = 0;
+			pick_incremented_flag = true;
+			last_switch_state = sensor_encoder_is_high();
+			mark_run_state_dirty();
+			update_outputs(current_pick_index);
+			return;
+		} else if (k == '3') {
+			ui_error("Coming soon");
+			dirty = true;
+		}
+	}
 }
 
 /** Update both the BCD display and LCD for the selected pick. */
-void update_outputs(int pattern_index) {
-  int box_number = SHUTTLE_PATTERN[pattern_index];
-  display_box_number(box_number);
+void update_outputs(int pattern_index)
+{
+	int box_number = shuttle_pattern[pattern_index];
+	display_box_number(box_number);
 
-  lcd_show_status(pattern_index);
+	lcd_show_status(pattern_index);
 }
 
 /** Move the selected pick forward or backward and refresh persisted state. */
-void jog_pick(int delta) {
-  if (total_picks <= 0) return;
+void jog_pick(int delta)
+{
+	if (total_picks <= 0)
+		return;
 
-  current_pick_index = wrap_pick(current_pick_index + delta);
+	current_pick_index = wrap_pick(current_pick_index + delta);
 
-  picks_woven += delta;
-  if (picks_woven < 0) picks_woven = 0;
+	picks_woven += delta;
+	if (picks_woven < 0)
+		picks_woven = 0;
 
-  virtual_crank_angle   = 0;
-  pick_incremented_flag = true;
-  mark_run_state_dirty();
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	mark_run_state_dirty();
 
-  Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
-                delta < 0 ? "BACK" : "FWD ",
-                current_pick_index + 1, total_picks,
-                SHUTTLE_PATTERN[current_pick_index]);
+	Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
+		      delta < 0 ? "BACK" : "FWD ", current_pick_index + 1,
+		      total_picks, shuttle_pattern[current_pick_index]);
 
-  update_outputs(current_pick_index);
+	update_outputs(current_pick_index);
 }
 
 /** Initialize the selected board, interfaces, design, and run position. */
-void setup() {
-  Serial.begin(115200);
+void setup()
+{
+	Serial.begin(115200);
 
-  uint32_t t0 = millis();
-  while (!Serial && millis() - t0 < 2000) { }
+	uint32_t t0 = millis();
+	while (!Serial && millis() - t0 < 2000) {
+	}
 
-  board_init_gpio();
-  hb_blink(3, 120);
+	board_init_gpio();
+	hb_blink(3, 120);
 
-  bcd_init();
-  lcd_init();
+	bcd_init();
+	lcd_init();
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 #if !DROPBOX_FEATURE_LCD
-  if (!board_i2c_init()) {
-    Serial.println("[I2C] Bus initialization failed");
-  }
+	if (!board_i2c_init()) {
+		Serial.println("[I2C] Bus initialization failed");
+	}
 #endif
-  i2c_scan();
-  eeprom_self_test();
+	i2c_scan();
+	eeprom_self_test();
 #endif
-  keypad_init();
+	keypad_init();
 
-  Serial.println("\n=================================================");
-  Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + 20x4\n", DROPBOX_PRODUCT_NAME);
-  Serial.println("=================================================");
+	Serial.println("\n=================================================");
+	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + 20x4\n",
+		      DROPBOX_PRODUCT_NAME);
+	Serial.println("=================================================");
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
-  if (!board_storage_init(DESIGN_STORAGE_BYTES)) {
-    Serial.println("[FLASH] EEPROM emulation initialization failed");
-    lcd_print_line(0, "STORAGE ERROR");
-    while (true) { }
-  }
+	if (!board_storage_init(design_storage_bytes)) {
+		Serial.println(
+		    "[FLASH] EEPROM emulation initialization failed");
+		lcd_print_line(0, "STORAGE ERROR");
+		while (true) {
+		}
+	}
 #endif
-  if (!design_load_flash()) {
-    design_load_default();
-    Serial.println("[FLASH] No valid saved design; using default");
-  }
+	if (!design_load_flash()) {
+		design_load_default();
+		Serial.println("[FLASH] No valid saved design; using default");
+	}
 
-  if (!decompress_pattern()) {
-    lcd_print_line(0, "DESIGN ERROR");
-    lcd_print_line(1, "Empty or too long");
-    Serial.println("[FATAL] Design invalid. Halting.");
-    while (true) { }
-  }
+	if (!decompress_pattern()) {
+		lcd_print_line(0, "DESIGN ERROR");
+		lcd_print_line(1, "Empty or too long");
+		Serial.println("[FATAL] Design invalid. Halting.");
+		while (true) {
+		}
+	}
 
-  Serial.printf("[SYSTEM] Decompressed: %d picks loaded.\n", total_picks);
-  Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
+	Serial.printf("[SYSTEM] Decompressed: %d picks loaded.\n", total_picks);
+	Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
 
-  /* Restore position only; every boot starts in ST_RUN. */
+	/* Restore position only; every boot starts in ST_RUN. */
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-  if (runstate_load_latest()) {
-    if (current_pick_index < 0 || current_pick_index >= total_picks) {
-      Serial.println("[EEPROM] saved pick index doesn't fit this design; resetting to pick 1");
-      current_pick_index = 0;
-      picks_woven        = 0;
-    }
-  } else {
-    current_pick_index = 0;
-    picks_woven         = 0;
-  }
+	if (runstate_load_latest()) {
+		if (current_pick_index < 0 ||
+		    current_pick_index >= total_picks) {
+			Serial.println("[EEPROM] saved pick index doesn't fit "
+				       "this design; resetting to pick 1");
+			current_pick_index = 0;
+			picks_woven = 0;
+		}
+	} else {
+		current_pick_index = 0;
+		picks_woven = 0;
+	}
 #endif
 
-  machine_state          = ST_RUN;
-  virtual_crank_angle     = 0;
-  pick_incremented_flag   = true;
-  last_switch_state       = sensor_encoder_is_high();
-  mark_run_state_dirty();
-  update_outputs(current_pick_index);
+	machine_state = ST_RUN;
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	last_switch_state = sensor_encoder_is_high();
+	mark_run_state_dirty();
+	update_outputs(current_pick_index);
 
-  ms_per_degree = (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
-  if (ms_per_degree < 1) ms_per_degree = 1;
-  last_degree_ms = millis();
+	ms_per_degree =
+	    (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
+	if (ms_per_degree < 1)
+		ms_per_degree = 1;
+	last_degree_ms = millis();
 }
 
 /** Process one non-blocking machine-control iteration and pending save. */
-void loop() {
-  switch (machine_state) {
-    case ST_RUN: hb_pattern(40, 960);  break;
-    case ST_JAM: hb_pattern(120, 120); break;
-  }
+void loop()
+{
+	switch (machine_state) {
+	case ST_RUN:
+		hb_pattern(40, 960);
+		break;
+	case ST_JAM:
+		hb_pattern(120, 120);
+		break;
+	}
 #if DROPBOX_FEATURE_SAFETY_SENSOR
-  if (sensor_safety_is_active() && machine_state != ST_JAM) {
-    machine_state = ST_JAM;
-    coil_release_active();
-    display_box_number(-1);
-    lcd_show_jam();
-    mark_run_state_dirty();
-    Serial.printf("[ALARM] SHUTTLE JAM at pick %d. Clear SEN_1 input.\n",
-                  current_pick_index + 1);
-  } 
+	if (sensor_safety_is_active() && machine_state != ST_JAM) {
+		machine_state = ST_JAM;
+		coil_release_active();
+		display_box_number(-1);
+		lcd_show_jam();
+		mark_run_state_dirty();
+		Serial.printf(
+		    "[ALARM] SHUTTLE JAM at pick %d. Clear SEN_1 input.\n",
+		    current_pick_index + 1);
+	}
 
 #endif
 
-  switch (machine_state) {
+	switch (machine_state) {
 #if DROPBOX_FEATURE_SAFETY_SENSOR
-  case ST_JAM:
-    if (!sensor_safety_is_active()) {
-      machine_state          = ST_RUN;
-      virtual_crank_angle    = 0;
-      pick_incremented_flag  = true;
-      last_switch_state      = sensor_encoder_is_high();
-      mark_run_state_dirty();
-      Serial.println("[SYSTEM] Jam cleared. Resuming RUN.");
-      update_outputs(current_pick_index);
-    }
-    break;
+	case ST_JAM:
+		if (!sensor_safety_is_active()) {
+			machine_state = ST_RUN;
+			virtual_crank_angle = 0;
+			pick_incremented_flag = true;
+			last_switch_state = sensor_encoder_is_high();
+			mark_run_state_dirty();
+			Serial.println("[SYSTEM] Jam cleared. Resuming RUN.");
+			update_outputs(current_pick_index);
+		}
+		break;
 #endif
-  case ST_RUN: {
-    char k = keypad_get_key_repeat();
-    if (k == '#') {
-      run_menu();
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
-      last_degree_ms        = millis();
-      if (sensor_encoder_is_high()) {
-        coil_release_active();
-      }
-      last_switch_state     = sensor_encoder_is_high();
-      Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
-                    current_pick_index + 1);
-      update_outputs(current_pick_index);
-      break;
-    }
-    else if (k == 'B') { jog_pick(-1); break; }
-    else if (k == 'A') { jog_pick(+1); break; }
-    else if (k == '0') {
-      current_pick_index    = 0;
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
-      mark_run_state_dirty();
-      Serial.println("[JOG] jumped to pick 1");
-      update_outputs(current_pick_index);
-      break;
-    }
+	case ST_RUN: {
+		char k = keypad_get_key_repeat();
+		if (k == '#') {
+			run_menu();
+			virtual_crank_angle = 0;
+			pick_incremented_flag = true;
+			last_degree_ms = millis();
+			if (sensor_encoder_is_high()) {
+				coil_release_active();
+			}
+			last_switch_state = sensor_encoder_is_high();
+			Serial.printf(
+			    "[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
+			    current_pick_index + 1);
+			update_outputs(current_pick_index);
+			break;
+		} else if (k == 'B') {
+			jog_pick(-1);
+			break;
+		} else if (k == 'A') {
+			jog_pick(+1);
+			break;
+		} else if (k == '0') {
+			current_pick_index = 0;
+			virtual_crank_angle = 0;
+			pick_incremented_flag = true;
+			mark_run_state_dirty();
+			Serial.println("[JOG] jumped to pick 1");
+			update_outputs(current_pick_index);
+			break;
+		}
 
 #if DROPBOX_FEATURE_AUTO_SIMULATION
-    uint32_t now = millis();
-    if ((uint32_t)(now - last_degree_ms) >= ms_per_degree) {
-      last_degree_ms += ms_per_degree;
+		uint32_t now = millis();
+		if ((uint32_t)(now - last_degree_ms) >= ms_per_degree) {
+			last_degree_ms += ms_per_degree;
 
-      virtual_crank_angle++;
-      if (virtual_crank_angle >= 360) virtual_crank_angle = 0;
+			virtual_crank_angle++;
+			if (virtual_crank_angle >= 360)
+				virtual_crank_angle = 0;
 
-      if (virtual_crank_angle == 240) {
-        Serial.printf("Angle:240 | Pick %d/%d -> BOX %d\n",
-                      current_pick_index + 1, total_picks,
-                      SHUTTLE_PATTERN[current_pick_index]);
-        update_outputs(current_pick_index);
-      }
-      if (virtual_crank_angle == 0 && !pick_incremented_flag) {
-        current_pick_index = wrap_pick(current_pick_index + 1);
-        picks_woven++;
-        pick_incremented_flag = true;
-        mark_run_state_dirty();
-      }
-      if (virtual_crank_angle > 10) pick_incremented_flag = false;
-    }
+			if (virtual_crank_angle == 240) {
+				Serial.printf(
+				    "Angle:240 | Pick %d/%d -> BOX %d\n",
+				    current_pick_index + 1, total_picks,
+				    shuttle_pattern[current_pick_index]);
+				update_outputs(current_pick_index);
+			}
+			if (virtual_crank_angle == 0 &&
+			    !pick_incremented_flag) {
+				current_pick_index =
+				    wrap_pick(current_pick_index + 1);
+				picks_woven++;
+				pick_incremented_flag = true;
+				mark_run_state_dirty();
+			}
+			if (virtual_crank_angle > 10)
+				pick_incremented_flag = false;
+		}
 #else
-    bool cur = sensor_encoder_is_high();
-    if (last_switch_state == true && cur == false) {
- 
-      if (!sensor_encoder_is_high()) {
-        Serial.printf(" High to low\n");
+		bool cur = sensor_encoder_is_high();
+		if (last_switch_state == true && cur == false) {
 
-        int completed_index = current_pick_index;
-        int completed_box = SHUTTLE_PATTERN[completed_index];
-        bool block_complete =
-            SHUTTLE_SET_POS[completed_index] == SHUTTLE_SET_LEN[completed_index];
+			if (!sensor_encoder_is_high()) {
+				Serial.printf(" High to low\n");
 
-        current_pick_index = wrap_pick(current_pick_index + 1);
-        picks_woven++;
-        mark_run_state_dirty();
-        Serial.printf("Pick complete | %d/%d\n",
-                      current_pick_index + 1, total_picks);
+				int completed_index = current_pick_index;
+				int completed_box =
+				    shuttle_pattern[completed_index];
+				bool block_complete =
+				    shuttle_set_pos[completed_index] ==
+				    shuttle_set_len[completed_index];
 
-        if (block_complete) {
-          Serial.printf("box change\n");
-          int next_box = SHUTTLE_PATTERN[current_pick_index];
-          if (next_box != completed_box)
-            coil_apply_transition(completed_box, next_box);
-        } else {
-          //Serial.printf("same box\n");
-        }
-        update_outputs(current_pick_index);
-      }
-    } else if (last_switch_state == false && cur == true) {
-      Serial.printf("low to High\n");
-      coil_release_active();
-    }
-    last_switch_state = cur;
+				current_pick_index =
+				    wrap_pick(current_pick_index + 1);
+				picks_woven++;
+				mark_run_state_dirty();
+				Serial.printf("Pick complete | %d/%d\n",
+					      current_pick_index + 1,
+					      total_picks);
+
+				if (block_complete) {
+					Serial.printf("box change\n");
+					int next_box =
+					    shuttle_pattern[current_pick_index];
+					if (next_box != completed_box)
+						coil_apply_transition(
+						    completed_box, next_box);
+				} else {
+					// Serial.printf("same box\n");
+				}
+				update_outputs(current_pick_index);
+			}
+		} else if (last_switch_state == false && cur == true) {
+			Serial.printf("low to High\n");
+			coil_release_active();
+		}
+		last_switch_state = cur;
 #endif
-    break;
-  }
-  }
+		break;
+	}
+	default:
+		Serial.printf("Invalid case :%d", machine_state);
+	}
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-  if (run_state_dirty) {
-    if (runstate_save()) run_state_dirty = false;
-  }
+	if (run_state_dirty) {
+		if (runstate_save())
+			run_state_dirty = false;
+	}
 #endif
 }

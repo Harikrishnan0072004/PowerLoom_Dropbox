@@ -36,12 +36,12 @@ void coil_release_active(void);
 /** Apply the output combination associated with a box transition. */
 void coil_apply_transition(int from_box, int to_box);
 enum {
-    BOX_0 = 0, // Un-defined
-    BOX_1 = 1,
-    BOX_2 = 2,
-    BOX_3 = 3,
-    BOX_4 = 4,
-    BOX_5
+	BOX_0 = 0, // Un-defined
+	BOX_1 = 1,
+	BOX_2 = 2,
+	BOX_3 = 3,
+	BOX_4 = 4,
+	BOX_5
 };
 #else
 inline void coil_pulse(uint8_t) {}

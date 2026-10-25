@@ -4,39 +4,44 @@
 #if DROPBOX_FEATURE_HEARTBEAT
 static uint32_t hb_last = 0;
 
-void hb_pattern(uint16_t on_ms, uint16_t off_ms) {
-  uint32_t now = platform_millis();
-  bool lit = platform_digital_read(HB_LED);
-  uint32_t want = lit ? on_ms : off_ms;
-  if ((uint32_t)(now - hb_last) >= want) {
-    hb_last = now;
-    platform_digital_write(HB_LED, !lit);
-  }
+void hb_pattern(uint16_t on_ms, uint16_t off_ms)
+{
+	uint32_t now = platform_millis();
+	bool lit = platform_digital_read(HB_LED);
+	uint32_t want = lit ? on_ms : off_ms;
+	if ((uint32_t)(now - hb_last) >= want) {
+		hb_last = now;
+		platform_digital_write(HB_LED, !lit);
+	}
 }
 
-void hb_blink(int times, int ms) {
-  for (int i = 0; i < times; i++) {
-    platform_digital_write(HB_LED, true);
-    platform_delay((uint32_t)ms);
-    platform_digital_write(HB_LED, false);
-    platform_delay((uint32_t)ms);
-  }
+void hb_blink(int times, int ms)
+{
+	for (int i = 0; i < times; i++) {
+		platform_digital_write(HB_LED, true);
+		platform_delay((uint32_t)ms);
+		platform_digital_write(HB_LED, false);
+		platform_delay((uint32_t)ms);
+	}
 }
 #endif
 
 #if DROPBOX_FEATURE_BCD_DISPLAY
-void bcd_init(void) {
-  for (int i = 0; i < 4; i++) platform_pin_output(BCD_PINS[i]);
-  for (int i = 0; i < 4; i++) {
-    platform_digital_write(BCD_PINS[i], (BCD_BLANK >> i) & 1);
-  }
+void bcd_init(void)
+{
+	for (int i = 0; i < 4; i++)
+		platform_pin_output(bcd_pins[i]);
+	for (int i = 0; i < 4; i++) {
+		platform_digital_write(bcd_pins[i], (BCD_BLANK >> i) & 1);
+	}
 }
 
-void display_box_number(int box) {
-  const int code = (box >= 0 && box <= 9) ? box : BCD_BLANK;
-  for (int i = 0; i < 4; i++) {
-    platform_digital_write(BCD_PINS[i], (code >> i) & 1);
-  }
+void display_box_number(int box)
+{
+	const int code = (box >= 0 && box <= 9) ? box : BCD_BLANK;
+	for (int i = 0; i < 4; i++) {
+		platform_digital_write(bcd_pins[i], (code >> i) & 1);
+	}
 }
 #endif
 
@@ -44,41 +49,51 @@ void display_box_number(int box) {
 static bool coil_a_energized = false;
 static bool coil_b_energized = false;
 
-void coil_pulse(uint8_t pin) {
-  platform_digital_write(pin, true);
+void coil_pulse(uint8_t pin)
+{
+	platform_digital_write(pin, true);
 }
 
-void coil_release(uint8_t pin) {
-  platform_digital_write(pin, false);
+void coil_release(uint8_t pin)
+{
+	platform_digital_write(pin, false);
 }
 
-void coil_release_active(void) {
-  if (coil_a_energized) coil_release(LED_A);
-  if (coil_b_energized) coil_release(LED_B);
-  coil_a_energized = false;
-  coil_b_energized = false;
+void coil_release_active(void)
+{
+	if (coil_a_energized)
+		coil_release(LED_A);
+	if (coil_b_energized)
+		coil_release(LED_B);
+	coil_a_energized = false;
+	coil_b_energized = false;
 }
 
-void coil_apply_transition(int from_box, int to_box) {
-  const int current_box = from_box < to_box ? from_box : to_box;
-  const int next_box = from_box < to_box ? to_box : from_box;
-  bool pulse_a = false;
-  bool pulse_b = false;
+void coil_apply_transition(int from_box, int to_box)
+{
+	const int current_box = from_box < to_box ? from_box : to_box;
+	const int next_box = from_box < to_box ? to_box : from_box;
+	bool pulse_a = false;
+	bool pulse_b = false;
 
-  if (current_box == BOX_1 && next_box == BOX_2) {
-    pulse_a = true;
-  } else if (current_box == BOX_2 && next_box == BOX_3) {
-    pulse_a = true;
-    pulse_b = true;
-  } else if (current_box == BOX_3 && next_box == BOX_4) {
-    pulse_b = true;
-  }
+	if (current_box == BOX_1 && next_box == BOX_2) {
+		pulse_a = true;
+	} else if (current_box == BOX_2 && next_box == BOX_3) {
+		pulse_a = true;
+		pulse_b = true;
+	} else if (current_box == BOX_3 && next_box == BOX_4) {
+		pulse_b = true;
+	}
 
-  if (pulse_a && !coil_a_energized) coil_pulse(LED_A);
-  else if (!pulse_a && coil_a_energized) coil_release(LED_A);
-  if (pulse_b && !coil_b_energized) coil_pulse(LED_B);
-  else if (!pulse_b && coil_b_energized) coil_release(LED_B);
-  coil_a_energized = pulse_a;
-  coil_b_energized = pulse_b;
+	if (pulse_a && !coil_a_energized)
+		coil_pulse(LED_A);
+	else if (!pulse_a && coil_a_energized)
+		coil_release(LED_A);
+	if (pulse_b && !coil_b_energized)
+		coil_pulse(LED_B);
+	else if (!pulse_b && coil_b_energized)
+		coil_release(LED_B);
+	coil_a_energized = pulse_a;
+	coil_b_energized = pulse_b;
 }
 #endif

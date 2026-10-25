@@ -4,9 +4,10 @@
 #if DROPBOX_FEATURE_BLE
 #error "BLE requires a configured board backend and communication protocol"
 #else
-bool ble_communication_init(void) {
-  platform_log_line("[BLE] unavailable: feature is disabled");
-  return false;
+bool ble_communication_init(void)
+{
+	platform_log_line("[BLE] unavailable: feature is disabled");
+	return false;
 }
 
 void ble_communication_poll(void) {}
