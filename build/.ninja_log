@@ -1,0 +1,12 @@
+# ninja log v7
+33	146	8146331950274700	D:/Projects/dropbox/build/CMakeFiles/cmake.verify_globs	17359dfae8c38f91
+147	605	8146331951382417	CMakeFiles/dropbox_features.dir/src/features/connectivity/ble_communication.c.obj	1a8a555df528a417
+163	610	8146331951517959	CMakeFiles/dropbox_features.dir/src/features/connectivity/wifi_communication.c.obj	89c09052d72dfbf2
+176	639	8146331951635723	CMakeFiles/dropbox_features.dir/src/features/display/lcd_driver.c.obj	63abfba6158ee5cd
+187	643	8146331951748297	CMakeFiles/dropbox_features.dir/src/features/indicators/led_handling.c.obj	ac0eb147983daa7e
+223	728	8146331952084154	CMakeFiles/dropbox_features.dir/src/features/sensors/warp_sense.c.obj	e93128f9a3aa27e0
+268	732	8146331952548061	CMakeFiles/dropbox_features.dir/src/features/storage/usb_mass_storage.c.obj	e23cb59ff2d86696
+202	740	8146331951951153	CMakeFiles/dropbox_features.dir/src/features/sensors/sensor_handling.c.obj	bb106652ecc0ffcc
+234	751	8146331952209693	CMakeFiles/dropbox_features.dir/src/features/sensors/weft_sense.c.obj	b1b796e5f4ff6c21
+248	757	8146331952350900	CMakeFiles/dropbox_features.dir/src/features/storage/eeprom_storage.c.obj	6945e20d687b5acf
+760	1053	8146331957516284	libdropbox_features.a	fca8d1ed4f0879cb

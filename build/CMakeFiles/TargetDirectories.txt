@@ -1,0 +1,3 @@
+D:/Projects/dropbox/build/CMakeFiles/dropbox_features.dir
+D:/Projects/dropbox/build/CMakeFiles/edit_cache.dir
+D:/Projects/dropbox/build/CMakeFiles/rebuild_cache.dir

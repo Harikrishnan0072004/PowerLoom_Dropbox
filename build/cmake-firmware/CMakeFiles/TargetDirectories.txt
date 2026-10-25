@@ -1,0 +1,7 @@
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/dropbox_features.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/firmware_rp2040.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/firmware_esp32_wroom.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/firmware_esp32_s3.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/firmware_all.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/edit_cache.dir
+D:/Projects/dropbox/build/cmake-firmware/CMakeFiles/rebuild_cache.dir
