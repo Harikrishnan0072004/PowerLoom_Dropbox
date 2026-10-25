@@ -80,6 +80,64 @@ target_compile_definitions(dropbox_features
 		"${DROPBOX_BOARD_DEFINITION}"
 		"DROPBOX_MODEL=${DROPBOX_MODEL_MACRO}")
 
+option(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS
+	"Add Arduino CLI targets that build flashable images for supported boards"
+	OFF)
+if(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS)
+	if(NOT DROPBOX_ARDUINO_CLI)
+		find_program(DROPBOX_ARDUINO_CLI
+			NAMES arduino-cli
+			DOC "Path to the Arduino CLI executable")
+	elseif(NOT EXISTS "${DROPBOX_ARDUINO_CLI}")
+		message(FATAL_ERROR
+			"Arduino CLI executable not found: ${DROPBOX_ARDUINO_CLI}")
+	endif()
+	if(NOT DROPBOX_ARDUINO_CLI)
+		message(FATAL_ERROR
+			"Arduino CLI was not found. Install it or set "
+			"DROPBOX_ARDUINO_CLI to its executable path.")
+	endif()
+
+	set(DROPBOX_FLASH_OUTPUT_DIR "${CMAKE_BINARY_DIR}/flash")
+	set(DROPBOX_ARDUINO_MODEL_FLAGS
+		"-DDROPBOX_MODEL=${DROPBOX_MODEL_MACRO}")
+
+	function(dropbox_add_arduino_image target_name fqbn output_name)
+		set(output_dir "${DROPBOX_FLASH_OUTPUT_DIR}/${output_name}")
+		file(MAKE_DIRECTORY "${output_dir}")
+		set(arduino_flags "${DROPBOX_ARDUINO_MODEL_FLAGS}")
+		if(ARGC GREATER 3 AND ARGV3)
+			string(APPEND arduino_flags " -D${ARGV3}")
+		endif()
+
+		add_custom_target(${target_name}
+			COMMAND "${DROPBOX_ARDUINO_CLI}" compile
+				--fqbn "${fqbn}"
+				--output-dir "${output_dir}"
+				--build-property
+				"compiler.c.extra_flags=${arduino_flags}"
+				--build-property
+				"compiler.cpp.extra_flags=${arduino_flags}"
+				"${CMAKE_CURRENT_SOURCE_DIR}"
+			WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+			COMMENT "Building ${output_name} firmware image"
+			USES_TERMINAL
+			VERBATIM)
+	endfunction()
+
+	dropbox_add_arduino_image(firmware_rp2040
+		"rp2040:rp2040:rpipico" rp2040)
+	dropbox_add_arduino_image(firmware_esp32_wroom
+		"esp32:esp32:esp32" esp32-wroom)
+	dropbox_add_arduino_image(firmware_esp32_s3
+		"esp32:esp32:esp32s3" esp32-s3 DROPBOX_BOARD_ESP32_S3)
+	add_custom_target(firmware_all)
+	add_dependencies(firmware_all
+		firmware_rp2040
+		firmware_esp32_wroom
+		firmware_esp32_s3)
+endif()
+
 option(DROPBOX_BUILD_ARDUINO_FIRMWARE
 	"Build the Arduino sketch and platform adapter" OFF)
 if(DROPBOX_BUILD_ARDUINO_FIRMWARE)

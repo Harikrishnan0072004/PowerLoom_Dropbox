@@ -5,8 +5,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-#include "include/board_config.h"
-#include "include/platform_api.h"
+#include "../../include/board_config.h"
+#include "../../include/platform_api.h"
 
 #if defined(ARDUINO_ARCH_RP2040)
 #define PLATFORM_I2C_BUS Wire1

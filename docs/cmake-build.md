@@ -59,3 +59,24 @@ ESP32-S3-WROOM-1. Both use the Espressif ESP32 Arduino core. The optional
 needed by the final firmware consumer. `dropbox_firmware` is a static library;
 the board-specific toolchain/application remains responsible for the final
 executable, upload, and device-specific link settings.
+
+## Flashable Arduino images
+
+For complete firmware images using the installed Arduino cores, enable the
+Arduino CLI targets:
+
+```powershell
+cmake -S . -B build/arduino `
+  -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
+  -DDROPBOX_MODEL=basic_dropbox
+cmake --build build/arduino --target firmware_all --parallel 1
+```
+
+This provides individual targets `firmware_rp2040`, `firmware_esp32_wroom`,
+and `firmware_esp32_s3`, plus `firmware_all`. If Arduino CLI is not on `PATH`,
+pass its executable with `-DDROPBOX_ARDUINO_CLI=<path-to-arduino-cli>`.
+
+Images are written under `build/arduino/flash/`: RP2040 produces `.uf2` and
+`.bin` files; the ESP32 targets produce application `.bin` files alongside
+bootloader and partition binaries. The Arduino CLI upload commands in
+`README.txt` can be used to flash connected boards.

@@ -64,84 +64,84 @@ BUILDING WITH CMAKE
 Requirements:
     CMake 3.20 or newer.
     A C compiler and C++ compiler.
+    For flashable board images: Arduino CLI and the board cores listed below.
 
 WINDOWS
 -------
 
-Install CMake and a C/C++ toolchain such as Visual Studio Build Tools
-(Desktop development with C++) or MSYS2/MinGW. Run the commands below from
-PowerShell or a Visual Studio Developer PowerShell in the project root.
+On Windows 11, install CMake and Visual Studio 2022 Build Tools with the
+"Desktop development with C++" workload. Arduino CLI must also be installed
+and available in PowerShell's PATH to build flashable images. Open PowerShell
+in the project root.
 
-Configure and build the default basic_dropbox profile for RP2040:
+Configure and build the C feature library:
 
-    cmake -B build -DDROPBOX_ARCH="RP2040" -DDROPBOX_MODEL="basic_dropbox"
-    cmake --build build --config Release
+    cmake -S . -B build\win11 -G "Visual Studio 17 2022" -A x64 `
+      -DDROPBOX_ARCH=RP2040 -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build\win11 --config Release
 
-The default target builds the feature modules as a C static library named
-dropbox_features. The default product is basic_dropbox and the default
-architecture is RP2040.
+Build flashable images for all three boards:
 
-Select another product model:
+    cmake -S . -B build\win11-firmware -G "Visual Studio 17 2022" -A x64 `
+      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
+      -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build\win11-firmware --target firmware_all `
+      --config Release --parallel 1
 
-    cmake -B build -DDROPBOX_ARCH="RP2040" -DDROPBOX_MODEL="advanced_dropbox"
-    cmake --build build-advanced --config Release
+Build an individual image by replacing `firmware_all` with one of:
+`firmware_rp2040`, `firmware_esp32_wroom`, or `firmware_esp32_s3`.
+If Arduino CLI is not on PATH, pass its full path during configuration:
 
-Select the ESP32 architecture:
+    cmake -S . -B build\win11-firmware -G "Visual Studio 17 2022" `
+      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
+      -DDROPBOX_MODEL=basic_dropbox `
+      "-DDROPBOX_ARDUINO_CLI=C:\path\to\arduino-cli.exe"
 
-    cmake -S . -B build-esp32 -G "Visual Studio 17 2022" `
-      -DDROPBOX_ARCH=ESP32
-    cmake --build build-esp32 --config Release
+Use a separate build directory when switching product models or build
+configurations. `basic_dropbox` is the currently buildable profile.
 
-Select ESP32-S3:
+LINUX (UBUNTU)
+--------------
 
-    cmake -S . -B build-esp32s3 -G "Visual Studio 17 2022" `
-      -DDROPBOX_ARCH=ESP32-S3
-    cmake --build build-esp32s3 --config Release
-
-For an installed Ninja and GCC/Clang toolchain, use:
-
-    cmake -S . -B build-ninja -G Ninja
-    cmake --build build-ninja
-
-Supported model names are discovered from profiles in models/. Model
-identifiers must also be defined in include/feature_macros.h.
-
-LINUX
------
-
-Install CMake and a C/C++ compiler. For example, on Debian or Ubuntu:
+Install CMake and a native C/C++ toolchain:
 
     sudo apt update
     sudo apt install cmake build-essential
 
-Configure and build the default model from the project root:
+Install Arduino CLI using the official Arduino CLI installation instructions
+and ensure `arduino-cli` is available in the shell. From the project root,
+configure and build the C feature library:
 
-    cmake -S . -B build
-    cmake --build build --parallel
+    cmake -S . -B build/ubuntu -DDROPBOX_ARCH=RP2040 \
+      -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build/ubuntu --parallel
 
-Select another product or architecture with CMake cache options:
+Configure and build flashable images for all three boards:
 
-    cmake -S . -B build-advanced -DDROPBOX_MODEL=advanced_dropbox
-    cmake --build build-advanced --parallel
+    cmake -S . -B build/ubuntu-firmware \
+      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON \
+      -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build/ubuntu-firmware \
+      --target firmware_all --parallel 1
 
-    cmake -S . -B build-esp32 -DDROPBOX_ARCH=ESP32
-    cmake --build build-esp32 --parallel
+To build only one board image, use `firmware_rp2040`,
+`firmware_esp32_wroom`, or `firmware_esp32_s3` instead of `firmware_all`.
+If Arduino CLI is not on PATH, add
+`-DDROPBOX_ARDUINO_CLI=/path/to/arduino-cli` to the configure command.
 
-    cmake -S . -B build-esp32s3 -DDROPBOX_ARCH=ESP32-S3
-    cmake --build build-esp32s3 --parallel
-
-Advanced and latest profiles currently enable optional backends that report
-compile-time errors until their platform implementations are provided. The
-basic profile is the currently buildable model configuration.
+Product profiles are selected with `DROPBOX_MODEL` (for example,
+`-DDROPBOX_MODEL=basic_dropbox`) and board architecture with `DROPBOX_ARCH`
+(`RP2040`, `ESP32`, or `ESP32-S3`). Advanced and latest profiles currently
+enable optional backends that are not implemented and will fail compilation.
 
 
 FLASHING TO BOARDS
 ------------------
 
-The project uses Arduino CLI for board compilation and upload. Install
-Arduino CLI and run the commands from the project root. The default product
-profile is basic_dropbox; advanced_dropbox and latest_dropbox currently enable
-optional backends that are not implemented.
+The project uses Arduino CLI for board core installation and direct
+compilation/upload. Install the relevant cores once; the CMake firmware
+targets use these same installed cores. The default product profile is
+basic_dropbox.
 
 RASPBERRY PI PICO / RP2040
 --------------------------
@@ -199,9 +199,26 @@ If upload fails to connect, hold the board's BOOT button while the upload
 starts; some ESP32 development boards require this to enter download mode.
 Release BOOT after the uploader connects.
 
-ESP32-S3-WROOM-1 uses the Espressif ESP32 Arduino core and the project reuses
-the existing ESP32 GPIO assignments in include/board_esp32_wroom.h, as
-verified for the target carrier board.
+ESP32-S3-WROOM-1 uses the Espressif ESP32 Arduino core and its GPIO assignments
+are maintained separately in include/board_esp32_s3_wroom1.h.
+
+GENERATED BUILD IMAGES
+----------------------
+
+The CMake Arduino CLI targets save image files under the selected CMake
+build directory, for example build/ubuntu-firmware/flash/ or
+build\win11-firmware\flash\:
+
+    <build-dir>/flash/rp2040/dropbox.ino.uf2
+    <build-dir>/flash/rp2040/dropbox.ino.bin
+    <build-dir>/flash/esp32-wroom/dropbox.ino.bin
+    <build-dir>/flash/esp32-s3/dropbox.ino.bin
+
+The ESP32 output folders also contain their bootloader and partition-table
+binary files. Use the matching `arduino-cli upload` command above to flash
+the ESP32 board so the uploader writes each image at the correct address.
+For the Pico, copy the UF2 file to the RPI-RP2 drive while the board is in
+BOOTSEL mode, or use the Arduino CLI upload command.
 
 The default product profile has Wi-Fi, BLE, USB mass storage, warp sensing,
 and weft sensing disabled. The advanced and latest profiles currently fail

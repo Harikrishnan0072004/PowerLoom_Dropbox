@@ -89,11 +89,11 @@ void update_outputs(int pattern_index);
 /** Move the selected pick and refresh persisted state. */
 void jog_pick(int delta);
 
+#ifdef __cplusplus
+}
+#endif
+
 /** Initialize the selected board and application state. */
 void setup(void);
 /** Process one machine-control iteration. */
 void loop(void);
-
-#ifdef __cplusplus
-}
-#endif
