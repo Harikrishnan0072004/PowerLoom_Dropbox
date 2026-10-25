@@ -576,7 +576,7 @@ void loop() {
     if (last_switch_state == true && cur == false) {
  
       if (!sensor_encoder_is_high()) {
-             Serial.printf(" High to low\n");
+        Serial.printf(" High to low\n");
 
         int completed_index = current_pick_index;
         int completed_box = SHUTTLE_PATTERN[completed_index];
@@ -590,18 +590,17 @@ void loop() {
                       current_pick_index + 1, total_picks);
 
         if (block_complete) {
-        Serial.printf("box change\n");
+          Serial.printf("box change\n");
           int next_box = SHUTTLE_PATTERN[current_pick_index];
-          coil_release(LED_A);
-          coil_release(LED_B);
           if (next_box != completed_box)
             coil_apply_transition(completed_box, next_box);
+        } else {
+          //Serial.printf("same box\n");
         }
         update_outputs(current_pick_index);
       }
     } else if (last_switch_state == false && cur == true) {
-        Serial.printf("low to High\n");
-       
+      Serial.printf("low to High\n");       
       coil_release(LED_A);
       coil_release(LED_B);
     }

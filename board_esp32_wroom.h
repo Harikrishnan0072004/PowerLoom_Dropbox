@@ -8,8 +8,8 @@
 
 #define SAFETY_SWITCH  34
 #define ENCODER_SWITCH 35
-#define LED_A          25
-#define LED_B          26
+#define COIL_A          25
+#define COIL_B          26
 #define HB_LED         LED_BUILTIN
 
 #define I2C_BUS Wire
@@ -28,8 +28,8 @@ inline void board_init_gpio() {
   pinMode(HB_LED, OUTPUT);
 #endif
 #if DROPBOX_FEATURE_COILS
-  pinMode(LED_A, OUTPUT);
-  pinMode(LED_B, OUTPUT);
+  pinMode(COIL_A, OUTPUT);
+  pinMode(COIL_B, OUTPUT);
 #endif
 #if DROPBOX_FEATURE_ENCODER_SENSOR
   pinMode(ENCODER_SWITCH, INPUT);

@@ -7,6 +7,8 @@
 void i2c_scan();
 /** Initialize the selected board's I2C bus and LCD backpack. */
 void lcd_init();
+/** Turn the LCD backpack backlight on or off. */
+void lcd_backlight_set(bool on);
 /** Replace one LCD row with text padded to the full display width. */
 void lcd_print_line(uint8_t row, const char *str);
 /** Render current pick, set, and next-box information on the LCD. */
@@ -18,6 +20,8 @@ void lcd_show_jam();
 inline void i2c_scan() {}
 /** No-op LCD initializer used when LCD support is disabled. */
 inline void lcd_init() {}
+/** Ignore backlight requests when LCD support is disabled. */
+inline void lcd_backlight_set(bool) {}
 /** Ignore LCD text when LCD support is disabled. */
 inline void lcd_print_line(uint8_t, const char *) {}
 /** Ignore status rendering when LCD support is disabled. */

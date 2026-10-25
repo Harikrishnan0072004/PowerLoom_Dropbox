@@ -42,6 +42,7 @@ void display_box_number(int box) {
 #if DROPBOX_FEATURE_COILS
 void coil_pulse(uint8_t pin) {
   digitalWrite(pin, HIGH);
+  
 }
 
 void coil_release(uint8_t pin) {
@@ -49,17 +50,17 @@ void coil_release(uint8_t pin) {
 }
 
 void coil_apply_transition(int from_box, int to_box) {
-  const int low_box = from_box < to_box ? from_box : to_box;
-  const int high_box = from_box < to_box ? to_box : from_box;
-
+  const int current_box = from_box < to_box ? from_box : to_box;
+  const int next_box = from_box < to_box ? to_box : from_box;
   bool pulse_a = false;
   bool pulse_b = false;
-  if (low_box == 1 && high_box == 2) {
+
+  if (current_box == BOX_1 && next_box == BOX_2) {
     pulse_a = true;
-  } else if (low_box == 2 && high_box == 3) {
+  } else if (current_box == BOX_2 && next_box == BOX_3) {
     pulse_a = true;
     pulse_b = true;
-  } else if (low_box == 3 && high_box == 4) {
+  } else if (current_box == BOX_3 && next_box == BOX_4) {
     pulse_b = true;
   }
 
