@@ -80,3 +80,44 @@ Images are written under `build/arduino/flash/`: RP2040 produces `.uf2` and
 `.bin` files; the ESP32 targets produce application `.bin` files alongside
 bootloader and partition binaries. The Arduino CLI upload commands in
 `README.txt` can be used to flash connected boards.
+
+## ESP32 OTA images
+
+OTA is opt-in and only supported on ESP32-WROOM and ESP32-S3-WROOM-1. Copy
+`include/ota_config.example.h` to the ignored local file
+`include/ota_config.h`, then set the device Wi-Fi credentials, HTTPS manifest
+URL, server CA certificate, ECDSA P-256 public key, and current semantic
+version. Do not put the signing private key in the firmware repository.
+
+Configure and build the ESP32 OTA images:
+
+```powershell
+cmake -S . -B build/ota `
+  -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
+  -DDROPBOX_ENABLE_OTA=ON `
+  -DDROPBOX_MODEL=basic_dropbox
+cmake --build build/ota --target firmware_esp32_wroom firmware_esp32_s3
+```
+
+This firmware requires operator confirmation in the keypad menu and rejects
+updates if the encoder moves during a ten-second idle check or while the
+image is being downloaded. The manifest is signed over the exact bytes:
+
+```text
+version=<major.minor.patch>
+url=<https HTTPS image URL>
+size=<image size in bytes>
+sha256=<64 lowercase hex characters>
+```
+
+Include a newline after the `sha256` line when signing. The manifest adds
+`signature=<base64 DER ECDSA signature>` on a separate line. The signature
+is ECDSA P-256 over SHA-256 of the four canonical lines above, including
+their trailing newlines. The updater checks the signature and downloaded
+image hash before selecting the new OTA slot. The new application confirms
+itself on startup; the ESP32 Arduino cores enable rollback for these targets.
+
+The root `partitions.csv` is a 4 MB layout with two 1.625 MB OTA slots, a
+512 KB LittleFS partition, NVS, OTA metadata, and a coredump partition. Use
+only with 4 MB flash modules; do not select a larger flash size without
+adjusting the partition table.

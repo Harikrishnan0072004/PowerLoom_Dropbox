@@ -4,9 +4,17 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "../../include/board_config.h"
 #include "../../include/platform_api.h"
+
+#if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
+#include <WiFi.h>
+
+#include "../../include/ota_config.h"
+#endif
 
 #if defined(ARDUINO_ARCH_RP2040)
 #define PLATFORM_I2C_BUS Wire1
@@ -176,4 +184,30 @@ int platform_i2c_read(void)
 {
 	return PLATFORM_I2C_BUS.read();
 }
+
+bool platform_wifi_connect(void)
+{
+#if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
+	if (WiFi.status() == WL_CONNECTED)
+		return true;
+
+	WiFi.mode(WIFI_STA);
+	WiFi.begin(DROPBOX_OTA_WIFI_SSID, DROPBOX_OTA_WIFI_PASSWORD);
+	uint32_t started = millis();
+	while (WiFi.status() != WL_CONNECTED &&
+	       (uint32_t)(millis() - started) < 30000) {
+		delay(100);
+	}
+
+	if (WiFi.status() != WL_CONNECTED) {
+		platform_log_line("[OTA] Wi-Fi connection failed");
+		return false;
+	}
+	return true;
+#else
+	platform_log_line("[Wi-Fi] no configured backend");
+	return false;
+#endif
+}
+
 }

@@ -2,7 +2,12 @@
 #include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_WIFI
-#error "Wi-Fi requires a configured board backend and communication protocol"
+bool wifi_communication_init(void)
+{
+	return platform_wifi_connect();
+}
+
+void wifi_communication_poll(void) {}
 #else
 bool wifi_communication_init(void)
 {

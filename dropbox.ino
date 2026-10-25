@@ -9,6 +9,8 @@
 #include "include/features/display/lcd_driver.h"
 #include "include/features/indicators/led_handling.h"
 #include "include/features/sensors/sensor_handling.h"
+#include "include/features/connectivity/ota.h"
+#include "include/platform_api.h"
 
 const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
 				       {'5', '6', '7', '8'},
@@ -417,7 +419,11 @@ void run_menu()
 			lcd_print_line(0, "-- MENU --");
 			lcd_print_line(1, "1 Current design");
 			lcd_print_line(2, "2 New design");
+#if DROPBOX_FEATURE_OTA
+			lcd_print_line(3, "3 OTA update *=Back");
+#else
 			lcd_print_line(3, "3 (soon)   *=Back");
+#endif
 			dirty = false;
 		}
 
@@ -446,8 +452,33 @@ void run_menu()
 			update_outputs(current_pick_index);
 			return;
 		} else if (k == '3') {
+#if DROPBOX_FEATURE_OTA
+			lcd_print_line(0, "OTA UPDATE");
+			lcd_print_line(1, "Stop machine");
+			lcd_print_line(2, "A=confirm");
+			lcd_print_line(3, "*=cancel");
+			char confirm = keypad_wait_key();
+			if (confirm == 'A') {
+				coil_release_active();
+				lcd_print_line(0, "Checking encoder");
+				lcd_print_line(1, "Keep machine stopped");
+				lcd_print_line(2, "");
+				lcd_print_line(3, "Please wait...");
+				if (!ota_update()) {
+					lcd_print_line(0, "UPDATE FAILED");
+					lcd_print_line(1, "Current firmware kept");
+					lcd_print_line(2, "Check connection");
+					lcd_print_line(3, "*=Back");
+					keypad_wait_key();
+				}
+				dirty = true;
+			} else {
+				dirty = true;
+			}
+#else
 			ui_error("Coming soon");
 			dirty = true;
+#endif
 		}
 	}
 }
@@ -569,6 +600,11 @@ void setup()
 	if (ms_per_degree < 1)
 		ms_per_degree = 1;
 	last_degree_ms = millis();
+
+#if DROPBOX_FEATURE_OTA && defined(ARDUINO_ARCH_ESP32)
+	if (!ota_confirm_boot())
+		Serial.println("[OTA] Could not confirm the running image");
+#endif
 }
 
 /** Process one non-blocking machine-control iteration and pending save. */

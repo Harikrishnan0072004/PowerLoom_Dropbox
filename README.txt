@@ -224,6 +224,69 @@ The default product profile has Wi-Fi, BLE, USB mass storage, warp sensing,
 and weft sensing disabled. The advanced and latest profiles currently fail
 compilation because their enabled optional backends have no implementation.
 
+ESP32 OTA UPDATES
+------------------
+
+OTA is opt-in and supported on ESP32-WROOM and ESP32-S3-WROOM-1. It uses
+the dual-slot table in partitions.csv; the table is sized for 4 MB flash.
+It reserves two 1.625 MB application slots and a 512 KB LittleFS partition.
+
+Prepare local device configuration:
+
+    Copy-Item .\include\ota_config.example.h .\include\ota_config.h
+
+Edit include/ota_config.h and set the Wi-Fi SSID/password, HTTPS manifest
+URL, server root CA certificate, ECDSA P-256 public key, and current
+major.minor.patch firmware version. This file is ignored by Git. Keep the
+matching signing private key offline and never add it to the repository.
+
+Configure and build OTA-enabled ESP32 images with CMake:
+
+    cmake -S . -B build\ota -G "Visual Studio 17 2022" -A x64 `
+      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON `
+      -DDROPBOX_ENABLE_OTA=ON `
+      -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build\ota --target firmware_esp32_wroom `
+      --config Release
+    cmake --build build\ota --target firmware_esp32_s3 `
+      --config Release
+
+Ubuntu:
+
+    cmake -S . -B build/ota \
+      -DDROPBOX_ENABLE_ARDUINO_CLI_TARGETS=ON \
+      -DDROPBOX_ENABLE_OTA=ON \
+      -DDROPBOX_MODEL=basic_dropbox
+    cmake --build build/ota --target firmware_esp32_wroom
+    cmake --build build/ota --target firmware_esp32_s3
+
+Firmware updates are started manually from the keypad menu and require
+operator confirmation. The updater checks that the encoder stays still for
+ten seconds before connecting and throughout the download; it also rejects
+an active safety sensor. HTTPS certificates, manifest ECDSA P-256 signature,
+monotonic semantic version, image size, and downloaded SHA-256 are checked
+before the inactive slot is activated. A failed download or verification
+leaves the current firmware active. The new image marks itself valid during
+startup to complete ESP32 rollback handling.
+
+The signed manifest consists of these exact UTF-8 lines, including a final
+newline after the SHA-256 line:
+
+    version=1.0.1
+    url=https://updates.example.com/dropbox/dropbox.ino.bin
+    size=<image size in bytes>
+    sha256=<64 lowercase hexadecimal characters>
+
+Sign those four lines with the offline ECDSA P-256 private key using SHA-256.
+Add the resulting DER signature, base64-encoded, as a fifth line:
+
+    signature=<base64 DER ECDSA signature>
+
+The device verifies the signature over the first four lines only. The manifest
+image URL must use HTTPS and the image size must fit in one OTA slot. The
+ESP32-S3 and ESP32-WROOM images use the same 4 MB partition layout; verify the
+module flash size before flashing.
+
 
 OPTIONAL CMAKE ARDUINO LIBRARY
 ------------------------------

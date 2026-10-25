@@ -83,6 +83,8 @@ target_compile_definitions(dropbox_features
 option(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS
 	"Add Arduino CLI targets that build flashable images for supported boards"
 	OFF)
+option(DROPBOX_ENABLE_OTA
+	"Enable signed HTTPS OTA builds for ESP32 boards" OFF)
 if(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS)
 	if(NOT DROPBOX_ARDUINO_CLI)
 		find_program(DROPBOX_ARDUINO_CLI
@@ -97,6 +99,12 @@ if(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS)
 			"Arduino CLI was not found. Install it or set "
 			"DROPBOX_ARDUINO_CLI to its executable path.")
 	endif()
+	if(DROPBOX_ENABLE_OTA AND
+	   NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/ota_config.h")
+		message(FATAL_ERROR
+			"OTA is enabled, but include/ota_config.h is missing. "
+			"Copy include/ota_config.example.h and configure its values.")
+	endif()
 
 	set(DROPBOX_FLASH_OUTPUT_DIR "${CMAKE_BINARY_DIR}/flash")
 	set(DROPBOX_ARDUINO_MODEL_FLAGS
@@ -108,6 +116,10 @@ if(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS)
 		set(arduino_flags "${DROPBOX_ARDUINO_MODEL_FLAGS}")
 		if(ARGC GREATER 3 AND ARGV3)
 			string(APPEND arduino_flags " -D${ARGV3}")
+		endif()
+		if(DROPBOX_ENABLE_OTA AND NOT output_name STREQUAL "rp2040")
+			string(APPEND arduino_flags
+				" -DDROPBOX_FEATURE_OTA=1 -DDROPBOX_FEATURE_WIFI=1")
 		endif()
 
 		add_custom_target(${target_name}
@@ -145,6 +157,12 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 		"Semicolon-separated Arduino core and library include directories")
 	set(DROPBOX_ARDUINO_LIBRARIES "" CACHE STRING
 		"Semicolon-separated Arduino core and library targets/libraries")
+	if(DROPBOX_ENABLE_OTA AND
+	   NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/ota_config.h")
+		message(FATAL_ERROR
+			"OTA is enabled, but include/ota_config.h is missing. "
+			"Copy include/ota_config.example.h and configure its values.")
+	endif()
 
 	if(NOT DROPBOX_ARDUINO_INCLUDE_DIRS)
 		message(FATAL_ERROR
@@ -158,7 +176,8 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 
 	add_library(dropbox_firmware STATIC
 		"${DROPBOX_SKETCH_SOURCE}"
-		src/platform/platform_arduino.cpp)
+		src/platform/platform_arduino.cpp
+		src/features/connectivity/ota_esp32.cpp)
 	target_include_directories(dropbox_firmware
 		PUBLIC
 			"${CMAKE_CURRENT_SOURCE_DIR}"
@@ -170,6 +189,14 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 			"${DROPBOX_ARDUINO_ARCH_MACRO}"
 			"${DROPBOX_BOARD_DEFINITION}"
 			"DROPBOX_MODEL=${DROPBOX_MODEL_MACRO}")
+	if(DROPBOX_ENABLE_OTA)
+		if(DROPBOX_ARCH STREQUAL "RP2040")
+			message(FATAL_ERROR "OTA is supported only on ESP32 targets.")
+		endif()
+		target_compile_definitions(dropbox_firmware PUBLIC
+			DROPBOX_FEATURE_OTA=1
+			DROPBOX_FEATURE_WIFI=1)
+	endif()
 	target_compile_features(dropbox_firmware PUBLIC cxx_std_11)
 	target_link_libraries(dropbox_firmware
 		PUBLIC dropbox_features ${DROPBOX_ARDUINO_LIBRARIES})
