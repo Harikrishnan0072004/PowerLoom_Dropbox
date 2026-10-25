@@ -1,5 +1,5 @@
-#include "weft_sense.h"
-#include "platform_api.h"
+#include "../../../include/features/sensors/weft_sense.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_WEFT_SENSE
 #error "Weft sensing requires configured board pins and sensor polarity"

@@ -1,5 +1,5 @@
-#include "sensor_handling.h"
-#include "platform_api.h"
+#include "../../../include/features/sensors/sensor_handling.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_ENCODER_SENSOR
 bool sensor_encoder_is_high(void)

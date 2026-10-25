@@ -1,0 +1,49 @@
+# CMake build
+
+The default CMake target builds the feature modules as a C static library.
+It uses the `basic_dropbox` product profile:
+
+```powershell
+cmake -S . -B build
+cmake --build build
+```
+
+Select a different product profile with `DROPBOX_MODEL`:
+
+```powershell
+cmake -S . -B build-advanced -DDROPBOX_MODEL=advanced_dropbox
+cmake --build build-advanced
+```
+
+Choose the supported board architecture with `DROPBOX_ARCH` (`RP2040` or
+`ESP32`):
+
+```powershell
+cmake -S . -B build-esp32 -DDROPBOX_ARCH=ESP32
+cmake --build build-esp32
+```
+
+The advanced and latest profiles currently enable optional backends that
+report compile-time errors until their platform implementations are provided.
+The basic profile is the currently buildable model configuration.
+
+## Arduino firmware library
+
+To compile the sketch and Arduino platform adapter, configure with an Arduino
+toolchain file and provide the include directories for the selected Arduino
+core and its required libraries:
+
+```powershell
+cmake -S . -B build-rp2040 `
+  -DCMAKE_TOOLCHAIN_FILE=path/to/arduino-toolchain.cmake `
+  -DDROPBOX_BUILD_ARDUINO_FIRMWARE=ON `
+  -DDROPBOX_ARCH=RP2040 `
+  "-DDROPBOX_ARDUINO_INCLUDE_DIRS=path/to/core;path/to/variant"
+cmake --build build-rp2040
+```
+
+Set `DROPBOX_ARCH` to `ESP32` for the ESP32-WROOM board. The optional
+`DROPBOX_ARDUINO_LIBRARIES` cache variable can name CMake targets or libraries
+needed by the final firmware consumer. `dropbox_firmware` is a static library;
+the board-specific toolchain/application remains responsible for the final
+executable, upload, and device-specific link settings.

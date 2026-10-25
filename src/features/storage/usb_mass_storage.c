@@ -1,5 +1,5 @@
-#include "usb_mass_storage.h"
-#include "platform_api.h"
+#include "../../../include/features/storage/usb_mass_storage.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_USB_MASS_STORAGE
 #error                                                                         \

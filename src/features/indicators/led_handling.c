@@ -1,5 +1,5 @@
-#include "led_handling.h"
-#include "platform_api.h"
+#include "../../../include/features/indicators/led_handling.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_HEARTBEAT
 static uint32_t hb_last = 0;

@@ -1,5 +1,5 @@
-#include "eeprom_storage.h"
-#include "platform_api.h"
+#include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/platform_api.h"
 
 #include <stddef.h>
 #include <string.h>

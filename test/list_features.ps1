@@ -4,7 +4,8 @@ Lists enabled features for a Dropbox product profile.
 
 .DESCRIPTION
 Product profiles are discovered from DROPBOX_MODEL_* identifiers in
-feature_macros.h. Each model must have a matching <model_name>.h profile file.
+include/feature_macros.h. Each model must have a matching
+models/<model_name>.h profile file.
 Use -Model to select a product, or leave it as "configured" to use the
 default model from feature_macros.h.
 
@@ -26,23 +27,23 @@ List all product models with matching profile files.
 Display this help text.
 
 .EXAMPLE
-.\list_features.ps1
+.\test\list_features.ps1
 Lists features for the model configured in feature_macros.h.
 
 .EXAMPLE
-.\list_features.ps1 -Model advanced_dropbox -ShowDisabled
+.\test\list_features.ps1 -Model advanced_dropbox -ShowDisabled
 Lists enabled and disabled features for advanced_dropbox.
 
 .EXAMPLE
-.\list_features.ps1 -Model latest_dropbox -Overrides @{ WIFI = 0 }
+.\test\list_features.ps1 -Model latest_dropbox -Overrides @{ WIFI = 0 }
 Lists latest_dropbox features with WIFI overridden to disabled.
 
 .EXAMPLE
-.\list_features.ps1 -ListModels
+.\test\list_features.ps1 -ListModels
 Lists all available product models.
 
 .EXAMPLE
-Get-Help .\list_features.ps1 -Full
+Get-Help .\test\list_features.ps1 -Full
 Displays the full script help.
 #>
 
@@ -60,7 +61,9 @@ if ($Help) {
 }
 
 $ErrorActionPreference = "Stop"
-$configPath = Join-Path $PSScriptRoot "feature_macros.h"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$includePath = Join-Path $projectRoot "include"
+$configPath = Join-Path $includePath "feature_macros.h"
 if (-not (Test-Path -LiteralPath $configPath)) {
 	throw "Feature configuration not found: $configPath"
 }
@@ -73,13 +76,13 @@ foreach ($match in [regex]::Matches(
 	$modelValues[$match.Groups[1].Value] = $match.Groups[2].Value
 }
 if ($modelValues.Count -eq 0) {
-	throw "Could not read model identifiers from feature_macros.h"
+	throw "Could not read model identifiers from $configPath"
 }
 
 $availableModels = @{}
 foreach ($modelMacro in $modelValues.Keys) {
 	$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()
-	$profilePath = Join-Path $PSScriptRoot "$modelName.h"
+	$profilePath = Join-Path (Join-Path $projectRoot "models") "$modelName.h"
 	if (Test-Path -LiteralPath $profilePath) {
 		$availableModels[$modelName] = @{
 			Macro = $modelMacro
@@ -89,7 +92,7 @@ foreach ($modelMacro in $modelValues.Keys) {
 	}
 }
 if ($availableModels.Count -eq 0) {
-	throw "No product profiles matching model identifiers were found beside feature_macros.h"
+	throw "No product profiles matching model identifiers were found under models/"
 }
 
 if ($ListModels) {
@@ -105,7 +108,7 @@ $configuredMatch = [regex]::Match(
 )
 if ($Model -eq "configured") {
 	if (-not $configuredMatch.Success) {
-		throw "Could not determine the default model from feature_macros.h"
+		throw "Could not determine the default model from $configPath"
 	}
 	$modelMacro = $configuredMatch.Groups[1].Value
 	$modelName = ($modelMacro -replace '^DROPBOX_MODEL_', '').ToLowerInvariant()

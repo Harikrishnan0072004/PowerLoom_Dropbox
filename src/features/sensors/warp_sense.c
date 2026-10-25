@@ -1,5 +1,5 @@
-#include "warp_sense.h"
-#include "platform_api.h"
+#include "../../../include/features/sensors/warp_sense.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_WARP_SENSE
 #error "Warp sensing requires configured board pins and sensor polarity"

@@ -1,5 +1,5 @@
-#include "ble_communication.h"
-#include "platform_api.h"
+#include "../../../include/features/connectivity/ble_communication.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_BLE
 #error "BLE requires a configured board backend and communication protocol"

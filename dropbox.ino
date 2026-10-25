@@ -2,11 +2,13 @@
 /* TilT Drop Box shared application. Board-specific setup is selected by
  * board_config.h for RP2040 or ESP32-WROOM. */
 
-#include "dropbox_state.h"
-#include "eeprom_storage.h"
-#include "lcd_driver.h"
-#include "led_handling.h"
-#include "sensor_handling.h"
+#include <Arduino.h>
+
+#include "include/dropbox_state.h"
+#include "include/features/storage/eeprom_storage.h"
+#include "include/features/display/lcd_driver.h"
+#include "include/features/indicators/led_handling.h"
+#include "include/features/sensors/sensor_handling.h"
 
 const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
 				       {'5', '6', '7', '8'},

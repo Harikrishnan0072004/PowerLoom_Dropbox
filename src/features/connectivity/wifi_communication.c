@@ -1,5 +1,5 @@
-#include "wifi_communication.h"
-#include "platform_api.h"
+#include "../../../include/features/connectivity/wifi_communication.h"
+#include "../../../include/platform_api.h"
 
 #if DROPBOX_FEATURE_WIFI
 #error "Wi-Fi requires a configured board backend and communication protocol"

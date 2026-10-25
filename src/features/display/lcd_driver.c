@@ -1,5 +1,5 @@
-#include "lcd_driver.h"
-#include "platform_api.h"
+#include "../../../include/features/display/lcd_driver.h"
+#include "../../../include/platform_api.h"
 
 #include <stdio.h>
 

@@ -9,11 +9,11 @@
 #endif
 
 #if DROPBOX_MODEL == DROPBOX_MODEL_BASIC_DROPBOX
-#include "basic_dropbox.h"
+#include "../models/basic_dropbox.h"
 #elif DROPBOX_MODEL == DROPBOX_MODEL_ADVANCED_DROPBOX
-#include "advanced_dropbox.h"
+#include "../models/advanced_dropbox.h"
 #elif DROPBOX_MODEL == DROPBOX_MODEL_LATEST_DROPBOX
-#include "latest_dropbox.h"
+#include "../models/latest_dropbox.h"
 #else
 #error "Unsupported DROPBOX_MODEL; select basic, advanced, or latest Dropbox"
 #endif
