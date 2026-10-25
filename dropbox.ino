@@ -485,9 +485,11 @@ void jog_pick(int delta)
 /** Initialize the selected board, interfaces, design, and run position. */
 void setup()
 {
-	Serial.begin(115200);
 
+	Serial.begin(115200);
 	uint32_t t0 = millis();
+
+	// Add initial delay to allow time for the serial monitor to connect on boards
 	while (!Serial && millis() - t0 < 2000) {
 	}
 
