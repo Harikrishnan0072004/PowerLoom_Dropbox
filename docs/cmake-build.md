@@ -15,13 +15,24 @@ cmake -S . -B build-advanced -DDROPBOX_MODEL=advanced_dropbox
 cmake --build build-advanced
 ```
 
-Choose the supported board architecture with `DROPBOX_ARCH` (`RP2040` or
-`ESP32`):
+Choose the board architecture with `DROPBOX_ARCH` (`RP2040`, `ESP32`, or
+`ESP32-S3`):
 
 ```powershell
 cmake -S . -B build-esp32 -DDROPBOX_ARCH=ESP32
 cmake --build build-esp32
 ```
+
+For ESP32-S3-WROOM-1:
+
+```powershell
+cmake -S . -B build-esp32s3 -DDROPBOX_ARCH=ESP32-S3
+cmake --build build-esp32s3
+```
+
+The ESP32-S3-WROOM-1 target selects its pin map from
+`include/board_esp32_s3_wroom1.h`. When using the Espressif Arduino core,
+`board_config.h` selects it automatically from the ESP32-S3 target macro.
 
 The advanced and latest profiles currently enable optional backends that
 report compile-time errors until their platform implementations are provided.
@@ -42,7 +53,8 @@ cmake -S . -B build-rp2040 `
 cmake --build build-rp2040
 ```
 
-Set `DROPBOX_ARCH` to `ESP32` for the ESP32-WROOM board. The optional
+Set `DROPBOX_ARCH` to `ESP32` for ESP32-WROOM or `ESP32-S3` for
+ESP32-S3-WROOM-1. Both use the Espressif ESP32 Arduino core. The optional
 `DROPBOX_ARDUINO_LIBRARIES` cache variable can name CMake targets or libraries
 needed by the final firmware consumer. `dropbox_firmware` is a static library;
 the board-specific toolchain/application remains responsible for the final

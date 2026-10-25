@@ -1,6 +1,6 @@
 
 /* TilT Drop Box shared application. Board-specific setup is selected by
- * board_config.h for RP2040 or ESP32-WROOM. */
+ * board_config.h for RP2040, ESP32-WROOM, or ESP32-S3-WROOM-1. */
 
 #include <Arduino.h>
 
