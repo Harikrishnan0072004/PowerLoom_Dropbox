@@ -539,9 +539,9 @@ void setup()
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 #if !DROPBOX_FEATURE_LCD
-	if (!board_i2c_init()) {
-		Serial.println("[I2C] Bus initialization failed");
-	}
+	// if (!board_i2c_init()) {
+	// 	Serial.println("[I2C] Bus initialization failed");
+	// }
 #endif
 	i2c_scan();
 	const EepromSelfTestResult eeprom_result = eeprom_self_test();
@@ -549,7 +549,7 @@ void setup()
 		#if DROPBOX_FEATURE_LCD
          lcd_clear();
 		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED) {
-			lcd_print_line(0, "Eprom Failed");
+			lcd_print_line(0, "EEprom Failed");
 		} else if (eeprom_result == EEPROM_SELF_TEST_READ_FAILED) {
 			lcd_print_line(0, "EEprom read failed");
 		} else {
@@ -568,8 +568,8 @@ void setup()
 #endif
 	Serial.println("=================================================");
 
-	if (!board_filesystem_init())
-		Serial.println("[FILESYSTEM] Storage unavailable");
+	// if (!board_filesystem_init())
+	// 	Serial.println("[FILESYSTEM] Storage unavailable");
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
 	if (!board_storage_init(design_storage_bytes)) {
@@ -597,28 +597,54 @@ void setup()
 	Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
 
 	/* Restore position only; every boot starts in ST_RUN. */
+bool no_saved_position = false;
+bool eeprom_read_failed = false;
+
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-	if (runstate_load_latest()) {
-		if (current_pick_index < 0 ||
-		    current_pick_index >= total_picks) {
-			Serial.println("[EEPROM] saved pick index doesn't fit "
-				       "this design; resetting to pick 1");
-			current_pick_index = 0;
-			picks_woven = 0;
-		}
-	} else {
-		current_pick_index = 0;
-		picks_woven = 0;
-	}
+switch (runstate_load_latest()) {
+case RUNSTATE_LOAD_FOUND:
+    if (current_pick_index < 0 ||
+        current_pick_index >= total_picks) {
+        Serial.println("[EEPROM] saved pick index doesn't fit "
+                   "this design; resetting to pick 1");
+        current_pick_index = 0;
+        picks_woven = 0;
+    }
+    break;
+
+case RUNSTATE_LOAD_NO_RECORD:
+    current_pick_index = 0;
+    picks_woven = 0;
+    no_saved_position = true;
+    break;
+
+case RUNSTATE_LOAD_READ_FAILED:
+    current_pick_index = 0;
+    picks_woven = 0;
+    eeprom_read_failed = true;
+    break;
+}
 #endif
 
-	machine_state = ST_RUN;
-	virtual_crank_angle = 0;
-	pick_incremented_flag = true;
-	last_switch_state = sensor_encoder_is_high();
-	mark_run_state_dirty();
-	update_outputs(current_pick_index);
 
+machine_state = ST_RUN;
+virtual_crank_angle = 0;
+pick_incremented_flag = true;
+last_switch_state = sensor_encoder_is_high();
+mark_run_state_dirty();
+update_outputs(current_pick_index);
+
+#if DROPBOX_FEATURE_LCD
+if (eeprom_read_failed) {
+    lcd_print_line(0, "EEprom read failed");
+    delay(2000);
+    update_outputs(current_pick_index);
+} else if (no_saved_position) {
+    lcd_print_line(0, "No saved position");
+    delay(2000);
+    update_outputs(current_pick_index);
+}
+#endif
 	ms_per_degree =
 	    (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
 	if (ms_per_degree < 1)
@@ -762,6 +788,12 @@ void loop()
 					// Serial.printf("same box\n");
 				}
 				update_outputs(current_pick_index);
+                 
+				#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+				if (run_state_dirty && runstate_save()) {
+					run_state_dirty = false;
+				}
+				#endif
 			}
 		} else if (last_switch_state == false && cur == true) {
 			Serial.printf("low to High\n");

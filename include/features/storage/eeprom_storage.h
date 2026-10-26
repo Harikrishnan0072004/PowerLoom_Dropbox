@@ -28,9 +28,15 @@ inline bool design_load_flash(void)
 	return false;
 }
 #endif
+typedef enum {
+    RUNSTATE_LOAD_FOUND,
+    RUNSTATE_LOAD_NO_RECORD,
+    RUNSTATE_LOAD_READ_FAILED
+} RunStateLoadResult;
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 /** Mark the current run position for persistence on the next loop pass. */
+
 void mark_run_state_dirty(void);
 typedef enum {
     EEPROM_SELF_TEST_WRITE_FAILED,
@@ -42,7 +48,7 @@ EepromSelfTestResult eeprom_self_test(void);
 /** Append the current run position to the external EEPROM log. */
 bool runstate_save(void);
 /** Restore the newest valid run-position record from the external EEPROM. */
-bool runstate_load_latest(void);
+RunStateLoadResult runstate_load_latest(void);
 #else
 /** Ignore run-state dirty marks when run-state persistence is disabled. */
 inline void mark_run_state_dirty(void) {}
@@ -58,9 +64,9 @@ inline bool runstate_save(void)
 }
 /** Report that no run-state record is available when persistence is disabled.
  */
-inline bool runstate_load_latest(void)
+inline RunStateLoadResult runstate_load_latest(void)
 {
-	return false;
+    return RUNSTATE_LOAD_NO_RECORD;
 }
 #endif
 

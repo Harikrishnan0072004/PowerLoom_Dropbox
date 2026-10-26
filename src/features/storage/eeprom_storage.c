@@ -183,45 +183,53 @@ bool runstate_save(void)
 	return true;
 }
 
-bool runstate_load_latest(void)
+RunStateLoadResult runstate_load_latest(void)
 {
-	RunStateRecord best = {0};
-	bool have_best = false;
-	uint32_t best_slot = 0;
+    RunStateRecord best = {0};
+    bool have_best = false;
+    bool read_failed = false;
+    uint32_t best_slot = 0;
 
-	for (uint32_t slot = 0; slot < run_state_slot_count; slot++) {
-		RunStateRecord record;
-		if (!eeprom_read_bytes((uint16_t)(slot * EEPROM_PAGE_BYTES),
-				       (uint8_t *)&record, sizeof(record))) {
-			continue;
-		}
-		if (record.magic != run_state_magic)
-			continue;
-		if (record.checksum != runstate_checksum(&record))
-			continue;
-		if (!have_best || record.seq > best.seq) {
-			best = record;
-			have_best = true;
-			best_slot = slot;
-		}
-	}
+    for (uint32_t slot = 0; slot < run_state_slot_count; slot++) {
+        RunStateRecord record;
+        if (!eeprom_read_bytes((uint16_t)(slot * EEPROM_PAGE_BYTES),
+                       (uint8_t *)&record, sizeof(record))) {
+            read_failed = true;
+            continue;
+        }
 
-	if (!have_best) {
-		platform_log_line(
-		    "[EEPROM] no valid run-state record found; starting fresh");
-		run_state_next_slot = 0;
-		run_state_next_seq = 1;
-		return false;
-	}
+        if (record.magic != run_state_magic)
+            continue;
+        if (record.checksum != runstate_checksum(&record))
+            continue;
+        if (!have_best || record.seq > best.seq) {
+            best = record;
+            have_best = true;
+            best_slot = slot;
+        }
+    }
 
-	current_pick_index = best.pick_index;
-	picks_woven = best.picks_woven;
-	run_state_next_slot = (best_slot + 1) % run_state_slot_count;
-	run_state_next_seq = best.seq + 1;
-	platform_log(
-	    "[EEPROM] resumed at pick %d, %ld woven (slot %lu, seq %lu)\n",
-	    current_pick_index + 1, picks_woven, (unsigned long)best_slot,
-	    (unsigned long)best.seq);
-	return true;
+    if (read_failed) {
+        platform_log_line("[EEPROM] run-state read FAILED (I2C error)");
+        return RUNSTATE_LOAD_READ_FAILED;
+    }
+
+    if (!have_best) {
+        platform_log_line(
+            "[EEPROM] no valid run-state record found; starting fresh");
+        run_state_next_slot = 0;
+        run_state_next_seq = 1;
+        return RUNSTATE_LOAD_NO_RECORD;
+    }
+
+    current_pick_index = best.pick_index;
+    picks_woven = best.picks_woven;
+    run_state_next_slot = (best_slot + 1) % run_state_slot_count;
+    run_state_next_seq = best.seq + 1;
+    platform_log(
+        "[EEPROM] resumed at pick %d, %ld woven (slot %lu, seq %lu)\n",
+        current_pick_index + 1, picks_woven, (unsigned long)best_slot,
+        (unsigned long)best.seq);
+    return RUNSTATE_LOAD_FOUND;
 }
 #endif
