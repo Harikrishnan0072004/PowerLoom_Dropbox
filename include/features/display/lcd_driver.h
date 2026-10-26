@@ -19,6 +19,8 @@ void lcd_print_line(uint8_t row, const char *str);
 void lcd_show_status(int pattern_index);
 /** Render the stopped-machine jam screen on the LCD. */
 void lcd_show_jam(void);
+
+void lcd_clear(void);
 #else
 /** No-op LCD scanner used when LCD support is disabled. */
 inline void i2c_scan(void) {}

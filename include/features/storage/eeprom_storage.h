@@ -32,8 +32,13 @@ inline bool design_load_flash(void)
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 /** Mark the current run position for persistence on the next loop pass. */
 void mark_run_state_dirty(void);
-/** Verify that the external run-state EEPROM is writable and readable. */
-bool eeprom_self_test(void);
+typedef enum {
+    EEPROM_SELF_TEST_WRITE_FAILED,
+    EEPROM_SELF_TEST_READ_FAILED,
+    EEPROM_SELF_TEST_OK
+} EepromSelfTestResult;
+
+EepromSelfTestResult eeprom_self_test(void);
 /** Append the current run position to the external EEPROM log. */
 bool runstate_save(void);
 /** Restore the newest valid run-position record from the external EEPROM. */

@@ -49,6 +49,39 @@ effective feature set for all profiles.
 The startup LCD banner defaults to `TilT Pvt Ltd` and is shown for two seconds.
 Change `DROPBOX_BOOTUP_BANNER` in `include/boot_banner.h` to customize it.
 
+## Build with Arduino CLI
+
+Install Arduino CLI and the board cores first. The core installation commands
+are in [`README.txt`](../README.txt). From
+the project root, compile each board with its own command:
+
+```sh
+arduino-cli compile --fqbn rp2040:rp2040:rpipico .
+arduino-cli compile --fqbn esp32:esp32:esp32 .
+arduino-cli compile --fqbn esp32:esp32:esp32s3 .
+```
+
+These commands build the Raspberry Pi Pico (RP2040), ESP32-WROOM, and
+ESP32-S3-WROOM-1 respectively, using the default `basic_dropbox` profile.
+Arduino CLI compiles for one board per command; run all three commands to
+build all supported boards. These commands compile only and do not upload
+firmware. For upload commands, see the same `README.txt` flashing instructions.
+
+To select a product profile explicitly, pass its model macro to both the C and
+C++ compilers. For example, this command explicitly selects the currently
+supported `basic_dropbox` profile:
+
+```sh
+arduino-cli compile --fqbn rp2040:rp2040:rpipico \
+  --build-property "compiler.c.extra_flags=-DDROPBOX_MODEL=DROPBOX_MODEL_BASIC_DROPBOX" \
+  --build-property "compiler.cpp.extra_flags=-DDROPBOX_MODEL=DROPBOX_MODEL_BASIC_DROPBOX" \
+  .
+```
+
+Replace `BASIC_DROPBOX` in both flags to select a different profile. The
+`advanced_dropbox` and `latest_dropbox` profiles currently fail to compile
+because their enabled optional backends are not implemented.
+
 ## Arduino firmware library
 
 To compile the sketch and Arduino platform adapter, configure with an Arduino

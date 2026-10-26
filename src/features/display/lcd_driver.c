@@ -44,7 +44,7 @@ static void lcd_char(char character)
 	lcd_send((uint8_t)character, true);
 }
 
-static void lcd_clear(void)
+ void lcd_clear(void)
 {
 	lcd_command(0x01);
 	platform_delay(2);

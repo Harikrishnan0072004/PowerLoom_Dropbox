@@ -135,29 +135,29 @@ void mark_run_state_dirty(void)
 	run_state_dirty = true;
 }
 
-bool eeprom_self_test(void)
+EepromSelfTestResult eeprom_self_test(void)
 {
 	const uint8_t pattern[8] = {0xA5, 0x5A, 0x3C, 0xC3,
 				    0x00, 0xFF, 0x11, 0xEE};
 	uint8_t readback[8] = {0};
 
-	if (!eeprom_write_page(run_state_test_addr, pattern, sizeof(pattern))) {
-		platform_log_line("[EEPROM] self-test FAILED: no ACK -- check "
-				  "wiring/address");
-		return false;
-	}
-	if (!eeprom_read_bytes(run_state_test_addr, readback,
-			       sizeof(readback))) {
-		platform_log_line("[EEPROM] self-test FAILED: read-back error");
-		return false;
-	}
-	if (memcmp(pattern, readback, sizeof(pattern)) != 0) {
-		platform_log_line("[EEPROM] self-test FAILED: data mismatch -- "
-				  "is WP tied high?");
-		return false;
-	}
-	platform_log_line("[EEPROM] self-test OK (24C32 present, writable)");
-	return true;
+if (!eeprom_write_page(run_state_test_addr, pattern, sizeof(pattern))) {
+    platform_log_line("[EEPROM] self-test FAILED: no ACK -- check wiring/address");
+    return EEPROM_SELF_TEST_WRITE_FAILED;
+}
+
+if (!eeprom_read_bytes(run_state_test_addr, readback, sizeof(readback))) {
+    platform_log_line("[EEPROM] self-test FAILED: read-back error");
+    return EEPROM_SELF_TEST_READ_FAILED;
+}
+
+if (memcmp(pattern, readback, sizeof(pattern)) != 0) {
+    platform_log_line("[EEPROM] self-test FAILED: data mismatch -- is WP tied high?");
+    return EEPROM_SELF_TEST_READ_FAILED;
+}
+
+platform_log_line("[EEPROM] self-test OK (24C32 present, writable)");
+return EEPROM_SELF_TEST_OK;
 }
 
 bool runstate_save(void)

@@ -544,7 +544,19 @@ void setup()
 	}
 #endif
 	i2c_scan();
-	eeprom_self_test();
+	const EepromSelfTestResult eeprom_result = eeprom_self_test();
+
+		#if DROPBOX_FEATURE_LCD
+         lcd_clear();
+		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED) {
+			lcd_print_line(0, "Eprom Failed");
+		} else if (eeprom_result == EEPROM_SELF_TEST_READ_FAILED) {
+			lcd_print_line(0, "EEprom read failed");
+		} else {
+			lcd_print_line(0, "EEprom OK");
+		}
+		delay(2000);
+		#endif
 #endif
 	keypad_init();
 
