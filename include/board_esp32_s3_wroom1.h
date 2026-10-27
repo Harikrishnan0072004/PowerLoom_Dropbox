@@ -22,7 +22,7 @@
 #define I2C_SCL 9
 #define I2C_HZ 400000UL
 
-static const uint8_t bcd_pins[4] = {13, 14, 42, 27};
+static const uint8_t bcd_pins[4] = {13, 14, 42, 16};
 static const uint8_t kp_row_pins[4] = {47, 18, 5, 4};
 static const uint8_t kp_col_pins[4] = {38, 39, 3, 15};
 

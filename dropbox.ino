@@ -10,6 +10,7 @@
 #include "include/features/indicators/led_handling.h"
 #include "include/features/sensors/sensor_handling.h"
 #include "include/features/connectivity/ota.h"
+#include "include/features/connectivity/wifi_portal.h"
 #include "include/boot_banner.h"
 #include "include/firmware_version.h"
 #include "include/platform_api.h"
@@ -155,6 +156,7 @@ char keypad_wait_key()
 {
 	char k;
 	while ((k = keypad_get_key()) == 0) {
+		delay(1);
 	}
 	return k;
 }
@@ -273,8 +275,10 @@ void program_design()
 		}
 
 		char k = keypad_get_key();
-		if (k == 0)
+		if (k == 0) {
+			delay(1);
 			continue;
+		}
 
 		if (stage == ASK_BOX) {
 			if (k >= '1' && k <= '4') {
@@ -408,6 +412,8 @@ void design_view()
 			page--;
 			dirty = true;
 		}
+		if (k == 0)
+			delay(1);
 	}
 }
 
@@ -462,14 +468,22 @@ void run_menu()
 			char confirm = keypad_wait_key();
 			if (confirm == 'A') {
 				coil_release_active();
-				lcd_print_line(0, "Checking encoder");
+				lcd_print_line(0, "Starting portal");
 				lcd_print_line(1, "Keep machine stopped");
 				lcd_print_line(2, "");
 				lcd_print_line(3, "Please wait...");
-				if (!ota_update()) {
-					lcd_print_line(0, "UPDATE FAILED");
-					lcd_print_line(1, "Current firmware kept");
-					lcd_print_line(2, "Check connection");
+				if (!wifi_portal_start()) {
+					Serial.println(
+					    "[Wi-Fi] Could not start the setup portal task");
+					lcd_print_line(0, "WI-FI PORTAL");
+					lcd_print_line(1, "Could not start");
+					lcd_print_line(2, "");
+					lcd_print_line(3, "*=Back");
+					keypad_wait_key();
+				} else {
+					lcd_print_line(0, "PORTAL STARTED");
+					lcd_print_line(1, "AP: TilT-Loom-XXXX");
+					lcd_print_line(2, "http://tilt-loom.local");
 					lcd_print_line(3, "*=Back");
 					keypad_wait_key();
 				}
@@ -482,6 +496,8 @@ void run_menu()
 			dirty = true;
 #endif
 		}
+		if (k == 0)
+			delay(1);
 	}
 }
 
@@ -522,10 +538,14 @@ void setup()
 {
 
 	Serial.begin(115200);
+    delay(2000);
+	Serial.println("\n=================================================");
+
 	uint32_t t0 = millis();
 
-	// Add initial delay to allow time for the serial monitor to connect on boards
+	// Wait for CDC serial with yield so the watchdog stays fed.
 	while (!Serial && millis() - t0 < 2000) {
+		delay(1);
 	}
 
 	board_init_gpio();
@@ -650,11 +670,6 @@ if (eeprom_read_failed) {
 	if (ms_per_degree < 1)
 		ms_per_degree = 1;
 	last_degree_ms = millis();
-
-#if DROPBOX_FEATURE_OTA && defined(ARDUINO_ARCH_ESP32)
-	if (!ota_confirm_boot())
-		Serial.println("[OTA] Could not confirm the running image");
-#endif
 }
 
 /** Process one non-blocking machine-control iteration and pending save. */
@@ -811,6 +826,15 @@ void loop()
 	if (run_state_dirty) {
 		if (runstate_save())
 			run_state_dirty = false;
+	}
+#endif
+
+#if DROPBOX_FEATURE_OTA && defined(ARDUINO_ARCH_ESP32)
+	static bool ota_confirmed = false;
+	if (!ota_confirmed && millis() >= 60000) {
+		ota_confirmed = true;
+		if (!ota_confirm_boot())
+			Serial.println("[OTA] Could not confirm the running image");
 	}
 #endif
 }

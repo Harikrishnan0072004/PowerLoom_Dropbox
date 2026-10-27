@@ -1,0 +1,549 @@
+// Wi-Fi setup + firmware update (OTA) web portal for the drop box.
+// Everything here runs in one task (portal_task): only that task touches WiFi,
+// WebServer, DNS and Update, so none of it needs a lock.
+#include <Arduino.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
+#include <Preferences.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
+#include <esp_app_desc.h>
+#include <esp_app_format.h>
+
+#include <stdio.h>
+#include <string.h>
+
+#include "../../../include/features/connectivity/wifi_portal.h"
+#include "../../../include/features/connectivity/portal_html.h"
+#include "../../../include/dropbox_state.h"
+#include "../../../include/firmware_version.h"
+
+#if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
+
+#define WP_HOSTNAME        "tilt-loom"   // http://tilt-loom.local
+#define WP_AP_PASS         "tiltloom"    // setup access point password (WPA2 needs 8+ characters)
+#define WP_CONNECT_MS      20000         // first connect attempt at boot
+#define WP_RETRY_MS        30000         // while not joined: try the saved network again this often
+#define WP_CONFIRM_MS      60000         // a new firmware must run this long before it is marked good
+#define WP_TASK_STACK      8192
+
+namespace {
+
+WebServer server(80);
+DNSServer dns;
+String savedSsid, savedPass;
+char apSsid[20];
+bool apOn = false;
+bool captiveOn = false;
+volatile uint8_t wifiState = WIFI_STATE_OFF;
+volatile int wifiPortalRssi = 0;
+portMUX_TYPE firmwareInfoMux = portMUX_INITIALIZER_UNLOCKED;
+wifi_portal_firmware_t firmwareInfo = {};
+
+static volatile uint8_t lastDisconnectReason = 0;
+
+static void on_sta_disconnected(arduino_event_id_t, arduino_event_info_t info)
+{
+	lastDisconnectReason = info.wifi_sta_disconnected.reason;
+}
+
+static void running_firmware_build(char *out, size_t capacity)
+{
+	const esp_app_desc_t *description = esp_app_get_description();
+	if (description)
+		snprintf(out, capacity, "%s %s", description->date, description->time);
+	else
+		snprintf(out, capacity, "unknown");
+}
+
+extern "C" bool verifyRollbackLater() { return true; }
+
+static void refresh_firmware_info()
+{
+	wifi_portal_firmware_t next = {};
+	running_firmware_build(next.build, sizeof next.build);
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	if (running) {
+		snprintf(next.slot, sizeof next.slot, "%s", running->label);
+		esp_ota_img_states_t state;
+		if (esp_ota_get_state_partition(running, &state) == ESP_OK) {
+			if (state == ESP_OTA_IMG_PENDING_VERIFY)
+				next.state = WIFI_FW_STATE_PENDING;
+			else if (state == ESP_OTA_IMG_VALID)
+				next.state = WIFI_FW_STATE_CONFIRMED;
+		}
+	}
+	taskENTER_CRITICAL(&firmwareInfoMux);
+	firmwareInfo = next;
+	taskEXIT_CRITICAL(&firmwareInfoMux);
+}
+
+static void confirm_firmware()
+{
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	esp_ota_img_states_t state;
+	if (esp_ota_get_state_partition(running, &state) == ESP_OK &&
+	    state == ESP_OTA_IMG_PENDING_VERIFY) {
+		esp_ota_mark_app_valid_cancel_rollback();
+		Serial.printf("[OTA] new firmware confirmed (slot %s), rollback cancelled\n",
+			      running->label);
+	}
+	refresh_firmware_info();
+}
+
+static void captive_start()
+{
+	if (captiveOn)
+		return;
+	dns.setErrorReplyCode(DNSReplyCode::NoError);
+	dns.start(53, "*", WiFi.softAPIP());
+	captiveOn = true;
+}
+
+static void captive_stop()
+{
+	if (!captiveOn)
+		return;
+	dns.stop();
+	captiveOn = false;
+}
+
+static void ap_start()
+{
+	if (apOn)
+		return;
+	WiFi.mode(WIFI_AP_STA);
+	WiFi.softAP(apSsid, WP_AP_PASS);
+	apOn = true;
+	Serial.printf("[WiFi] AP on: %s  password: %s  http://%s\n",
+		      apSsid, WP_AP_PASS, WiFi.softAPIP().toString().c_str());
+}
+
+static String json_escape(const String &s)
+{
+	String out;
+	out.reserve(s.length() + 8);
+	for (size_t i = 0; i < s.length(); i++) {
+		char c = s[i];
+		if (c == '"' || c == '\\') {
+			out += '\\';
+			out += c;
+		} else if ((uint8_t)c < 0x20) {
+			char b[8];
+			snprintf(b, sizeof b, "\\u%04x", c);
+			out += b;
+		} else {
+			out += c;
+		}
+	}
+	return out;
+}
+
+static void handle_scan()
+{
+	int n = WiFi.scanNetworks();
+	String json = "[";
+	for (int i = 0; i < n; i++) {
+		if (WiFi.SSID(i).length() == 0)
+			continue;
+		if (json.length() > 1)
+			json += ",";
+		json += "{\"ssid\":\"" + json_escape(WiFi.SSID(i)) +
+			"\",\"rssi\":" + String(WiFi.RSSI(i)) + "}";
+	}
+	json += "]";
+	WiFi.scanDelete();
+	server.send(200, "application/json", json);
+}
+
+static void handle_save()
+{
+	String ssid = server.arg("ssid");
+	String pass = server.arg("password");
+	if (ssid.length() < 1 || ssid.length() > 32) {
+		server.send(400, "text/plain",
+			    "Network name must be 1-32 characters.");
+		return;
+	}
+	if (pass.length() > 0 && (pass.length() < 8 || pass.length() > 63)) {
+		server.send(400, "text/plain",
+			    "Password must be empty or 8-63 characters.");
+		return;
+	}
+
+	Preferences p;
+	p.begin("wifi", false);
+	p.putString("ssid", ssid);
+	p.putString("pass", pass);
+	p.end();
+	Serial.printf("[WiFi] new network saved: %s, restarting\n", ssid.c_str());
+
+	server.send(200, "text/plain",
+		    "Saved. Panel restarts now and joins " + ssid + ".");
+	delay(500);
+	ESP.restart();
+}
+
+static void handle_info()
+{
+	const esp_partition_t *running = esp_ota_get_running_partition();
+	char build[sizeof(((wifi_portal_firmware_t *)0)->build)];
+	running_firmware_build(build, sizeof build);
+	bool sta = WiFi.status() == WL_CONNECTED;
+	const char *state = firmwareInfo.state == WIFI_FW_STATE_PENDING ? "pending" :
+			    firmwareInfo.state == WIFI_FW_STATE_CONFIRMED ? "confirmed" : "unknown";
+	String json = "{";
+	json += "\"build\":\"" + json_escape(String(build)) + "\",";
+	json += "\"slot\":\"" + String(running ? running->label : "?") + "\",";
+	json += "\"state\":\"" + String(state) + "\",";
+	json += "\"sta\":" + String(sta ? "true" : "false") + ",";
+	json += "\"ssid\":\"" + json_escape(sta ? WiFi.SSID() : String("")) + "\",";
+	json += "\"ip\":\"" + (sta ? WiFi.localIP().toString() : String("")) + "\",";
+	json += "\"rssi\":" + String(sta ? WiFi.RSSI() : 0) + ",";
+	json += "\"ap\":" + String(apOn ? "true" : "false") + ",";
+	json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
+	json += "\"freePsram\":" + String(ESP.getFreePsram()) + ",";
+	json += "\"taskStackFree\":" + String(uxTaskGetStackHighWaterMark(NULL));
+	json += "}";
+	server.send(200, "application/json", json);
+}
+
+// Minimal running-state stub so the Home tab does not crash the JS.
+static void handle_running()
+{
+	String json = "{";
+	json += "\"valid\":true,";
+	json += "\"link\":true,";
+	json += "\"usb\":false,";
+	json += "\"running\":" + String(machine_state == ST_RUN ? "true" : "false") + ",";
+	json += "\"busy\":0,";
+	json += "\"test_mode\":0,";
+	json += "\"runmode\":1,";
+	json += "\"sensors\":0,";
+	json += "\"router_rssi\":" + String(wifiPortalRssi) + ",";
+	json += "\"mainboard_rssi\":-127,";
+	json += "\"poll_ms\":1000,";
+	json += "\"nr\":1,\"nc\":1,";
+	json += "\"folder\":\"-\",";
+	json += "\"col\":[";
+	json += "{\"file\":\"-\",\"pick\":" + String(current_pick_index + 1) +
+		",\"total\":" + String(total_picks) + ",\"repeat\":" + String(picks_woven) + "}";
+	json += "]}";
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", json);
+}
+
+static void handle_link()
+{
+	String json = "{";
+	json += "\"mode\":0,";
+	json += "\"active\":\"RS485\",";
+	json += "\"linked\":true,";
+	json += "\"main_board_joined\":false,";
+	json += "\"mainboard_rssi\":-127,";
+	json += "\"tx\":0,";
+	json += "\"rx\":0,";
+	json += "\"poll_ok\":0,";
+	json += "\"poll_fail\":0,";
+	json += "\"reconnects\":0,";
+	json += "\"rtt_avg_ms\":0,";
+	json += "\"rtt_max_ms\":0,";
+	json += "\"frames\":[]";
+	json += "}";
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", json);
+}
+
+static void handle_command()
+{
+	server.send(501, "application/json",
+		    "{\"error\":\"machine commands are not implemented in this build\"}");
+}
+
+static void handle_command_status()
+{
+	server.send(404, "application/json",
+		    "{\"error\":\"no command queue\"}");
+}
+
+static void handle_menu()
+{
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", "{\"valid\":false}");
+}
+
+static void handle_not_found()
+{
+	if (captiveOn) {
+		server.sendHeader("Location",
+				  "http://" + WiFi.softAPIP().toString() + "/");
+		server.send(302, "text/plain", "");
+	} else {
+		server.send(404, "text/plain", "Not found");
+	}
+}
+
+static bool otaStarted = false;
+static bool otaFailed = false;
+static bool otaDone = false;
+static String otaError;
+
+static void ota_fail(const String &why)
+{
+	if (otaStarted)
+		Update.abort();
+	otaStarted = false;
+	otaFailed = true;
+	otaError = why;
+	Serial.printf("[OTA] FAILED: %s\n", why.c_str());
+}
+
+static bool ota_header_ok(const uint8_t *buf, size_t len)
+{
+	if (len < sizeof(esp_image_header_t) || buf[0] != ESP_IMAGE_HEADER_MAGIC) {
+		ota_fail("not an ESP32 firmware file");
+		return false;
+	}
+	const esp_image_header_t *h = (const esp_image_header_t *)buf;
+	if (h->chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID) {
+		ota_fail("wrong board image (chip id " + String(h->chip_id) +
+			 ", this device needs " + String(CONFIG_IDF_FIRMWARE_CHIP_ID) + ")");
+		return false;
+	}
+	return true;
+}
+
+static void handle_upload_chunk()
+{
+	HTTPUpload &up = server.upload();
+	switch (up.status) {
+	case UPLOAD_FILE_START:
+		otaStarted = otaFailed = otaDone = false;
+		otaError = "";
+		Serial.printf("[OTA] upload started: %s\n", up.filename.c_str());
+		break;
+
+	case UPLOAD_FILE_WRITE:
+		if (otaFailed)
+			return;
+		if (!otaStarted) {
+			if (!ota_header_ok(up.buf, up.currentSize))
+				return;
+			if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+				ota_fail(Update.errorString());
+				return;
+			}
+			otaStarted = true;
+		}
+		if (Update.write(up.buf, up.currentSize) != up.currentSize)
+			ota_fail(Update.errorString());
+		break;
+
+	case UPLOAD_FILE_END:
+		if (otaFailed)
+			return;
+		if (!otaStarted) {
+			ota_fail("empty file");
+			return;
+		}
+		if (Update.end(true)) {
+			otaDone = true;
+			otaStarted = false;
+			Serial.printf("[OTA] %u bytes written and verified\n",
+				      (unsigned)up.totalSize);
+		} else {
+			ota_fail(Update.errorString());
+		}
+		break;
+
+	case UPLOAD_FILE_ABORTED:
+		ota_fail("upload aborted");
+		break;
+	}
+}
+
+static void handle_upload_done()
+{
+	server.sendHeader("Connection", "close");
+	if (otaDone && !otaFailed) {
+		server.send(200, "text/plain", "OK");
+		Serial.println("[OTA] restarting into the new firmware");
+		delay(1000);
+		ESP.restart();
+	} else {
+		server.send(500, "text/plain",
+			    otaError.length() ? otaError : String("no firmware received"));
+	}
+}
+
+static void handle_panel_logs()
+{
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "text/plain; charset=utf-8",
+		    "No panel log ring in this build.");
+}
+
+} // namespace
+
+static void portal_task(void *)
+{
+	refresh_firmware_info();
+	Preferences p;
+	p.begin("wifi", true);
+	savedSsid = p.getString("ssid", "");
+	savedPass = p.getString("pass", "");
+	p.end();
+
+	uint64_t mac = ESP.getEfuseMac();
+	snprintf(apSsid, sizeof apSsid, "TilT-Loom-%02X%02X",
+		 (uint8_t)(mac >> 32), (uint8_t)(mac >> 40));
+
+	WiFi.persistent(false);
+	WiFi.setHostname(WP_HOSTNAME);
+	WiFi.mode(WIFI_STA);
+	WiFi.setSleep(false);
+	WiFi.setAutoReconnect(false);
+	WiFi.onEvent(on_sta_disconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+
+	ap_start();
+	WiFi.setTxPower(WIFI_POWER_19_5dBm);
+	if (savedSsid.length()) {
+		Serial.printf("[WiFi] connecting to %s (DHCP)...\n", savedSsid.c_str());
+		WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+		uint32_t t0 = millis();
+		while (WiFi.status() != WL_CONNECTED &&
+		       millis() - t0 < WP_CONNECT_MS)
+			vTaskDelay(pdMS_TO_TICKS(100));
+		if (WiFi.status() != WL_CONNECTED) {
+			Serial.printf("[WiFi] could not join %s (reason %u)\n",
+				      savedSsid.c_str(), lastDisconnectReason);
+			captive_start();
+		}
+	} else {
+		Serial.println("[WiFi] no saved network");
+		captive_start();
+	}
+
+	if (MDNS.begin(WP_HOSTNAME))
+		MDNS.addService("http", "tcp", 80);
+
+	server.on("/", HTTP_GET, []() { server.send(200, "text/html", PORTAL_HTML); });
+	server.on("/scan", HTTP_GET, handle_scan);
+	server.on("/save", HTTP_POST, handle_save);
+	server.on("/info", HTTP_GET, handle_info);
+	server.on("/running", HTTP_GET, handle_running);
+	server.on("/link", HTTP_GET, handle_link);
+	server.on("/menu", HTTP_GET, handle_menu);
+	server.on("/command", HTTP_POST, handle_command);
+	server.on("/command", HTTP_GET, handle_command_status);
+	server.on("/logs", HTTP_GET, handle_panel_logs);
+	server.on("/update", HTTP_POST, handle_upload_done, handle_upload_chunk);
+	server.onNotFound(handle_not_found);
+	server.begin();
+
+	bool wasConnected = false, confirmed = false;
+	uint32_t lastRetry = millis(), lastCheck = 0;
+
+	for (;;) {
+		if (captiveOn)
+			dns.processNextRequest();
+		server.handleClient();
+
+		uint32_t now = millis();
+		if (now - lastCheck >= 1000) {
+			lastCheck = now;
+			bool connected = WiFi.status() == WL_CONNECTED;
+			if (connected && !wasConnected) {
+				char build[sizeof(((wifi_portal_firmware_t *)0)->build)];
+				running_firmware_build(build, sizeof build);
+				Serial.printf("[WiFi] connected to %s, IP %s, http://%s.local\n",
+					      WiFi.SSID().c_str(),
+					      WiFi.localIP().toString().c_str(), WP_HOSTNAME);
+				Serial.printf("[WiFi] firmware build %s, slot %s, signal %d dBm\n",
+					      build, esp_ota_get_running_partition()->label,
+					      WiFi.RSSI());
+				Serial.println("[WiFi] AP stays on, setup redirect off");
+				captive_stop();
+			} else if (!connected && wasConnected) {
+				Serial.println("[WiFi] connection lost, reconnecting...");
+				captive_start();
+			}
+			if (!connected) {
+				if (savedSsid.length() && now - lastRetry >= WP_RETRY_MS) {
+					lastRetry = now;
+					Serial.printf("[WiFi] retry %s (last reason %u)\n",
+						      savedSsid.c_str(), lastDisconnectReason);
+					WiFi.disconnect();
+					WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+				}
+			}
+			wasConnected = connected;
+			wifiPortalRssi = connected ? WiFi.RSSI() : 0;
+			wifiState = connected ? WIFI_STATE_CONNECTED :
+					    apOn ? WIFI_STATE_SETUP_AP : WIFI_STATE_OFF;
+
+			if (!confirmed && now >= WP_CONFIRM_MS) {
+				confirm_firmware();
+				confirmed = true;
+			}
+		}
+		vTaskDelay(pdMS_TO_TICKS(2));
+	}
+}
+
+uint8_t wifi_portal_state(void)
+{
+	return wifiState;
+}
+
+int wifi_portal_rssi(void)
+{
+	return wifiPortalRssi;
+}
+
+void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
+{
+	taskENTER_CRITICAL(&firmwareInfoMux);
+	*out = firmwareInfo;
+	taskEXIT_CRITICAL(&firmwareInfoMux);
+}
+
+bool wifi_portal_start(void)
+{
+	static bool started = false;
+	if (started)
+		return true;
+	BaseType_t r = xTaskCreatePinnedToCore(portal_task, "wifi_portal",
+				       WP_TASK_STACK, nullptr, 1, nullptr, 0);
+	if (r != pdPASS)
+		return false;
+	started = true;
+	return true;
+}
+
+#else
+
+extern "C" bool wifi_portal_start(void)
+{
+	return false;
+}
+
+extern "C" uint8_t wifi_portal_state(void)
+{
+	return WIFI_STATE_OFF;
+}
+
+extern "C" int wifi_portal_rssi(void)
+{
+	return 0;
+}
+
+extern "C" void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
+{
+	if (out)
+		memset(out, 0, sizeof(*out));
+}
+
+#endif

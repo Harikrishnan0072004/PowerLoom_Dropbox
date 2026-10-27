@@ -117,12 +117,6 @@ if(DROPBOX_ENABLE_ARDUINO_CLI_TARGETS)
 			"Arduino CLI was not found. Install it or set "
 			"DROPBOX_ARDUINO_CLI to its executable path.")
 	endif()
-	if(DROPBOX_ENABLE_OTA AND
-	   NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/ota_config.h")
-		message(FATAL_ERROR
-			"OTA is enabled, but include/ota_config.h is missing. "
-			"Copy include/ota_config.example.h and configure its values.")
-	endif()
 
 	set(DROPBOX_FLASH_OUTPUT_DIR "${CMAKE_BINARY_DIR}/flash")
 	set(DROPBOX_ARDUINO_MODEL_FLAGS
@@ -177,13 +171,6 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 		"Semicolon-separated Arduino core and library include directories")
 	set(DROPBOX_ARDUINO_LIBRARIES "" CACHE STRING
 		"Semicolon-separated Arduino core and library targets/libraries")
-	if(DROPBOX_ENABLE_OTA AND
-	   NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/include/ota_config.h")
-		message(FATAL_ERROR
-			"OTA is enabled, but include/ota_config.h is missing. "
-			"Copy include/ota_config.example.h and configure its values.")
-	endif()
-
 	if(NOT DROPBOX_ARDUINO_INCLUDE_DIRS)
 		message(FATAL_ERROR
 			"Set DROPBOX_ARDUINO_INCLUDE_DIRS to the Arduino core "
@@ -197,7 +184,8 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 	add_library(dropbox_firmware STATIC
 		"${DROPBOX_SKETCH_SOURCE}"
 		src/platform/platform_arduino.cpp
-		src/features/connectivity/ota_esp32.cpp)
+		src/features/connectivity/ota_esp32.cpp
+		src/features/connectivity/wifi_portal.cpp)
 	target_include_directories(dropbox_firmware
 		PUBLIC
 			"${CMAKE_CURRENT_SOURCE_DIR}"

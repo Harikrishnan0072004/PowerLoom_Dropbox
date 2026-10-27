@@ -6,9 +6,7 @@
 extern "C" {
 #endif
 
-/** Check for and install a signed firmware update on ESP32. */
-bool ota_update(void);
-/** Confirm a pending OTA image after application initialization. */
+/** Confirm a pending OTA image after the application has run successfully. */
 bool ota_confirm_boot(void);
 
 #ifdef __cplusplus
