@@ -468,6 +468,8 @@ void run_menu()
 			char confirm = keypad_wait_key();
 			if (confirm == 'A') {
 				coil_release_active();
+				Serial.printf("[OTA] heap free: %u, psram free: %u (before portal)\n",
+					      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 				lcd_print_line(0, "Starting portal");
 				lcd_print_line(1, "Keep machine stopped");
 				lcd_print_line(2, "");
@@ -481,6 +483,7 @@ void run_menu()
 					lcd_print_line(3, "*=Back");
 					keypad_wait_key();
 				} else {
+					vTaskDelay(pdMS_TO_TICKS(3000));
 					lcd_print_line(0, "PORTAL STARTED");
 					lcd_print_line(1, "AP: TilT-Loom-XXXX");
 					lcd_print_line(2, "http://tilt-loom.local");
@@ -538,8 +541,14 @@ void setup()
 {
 
 	Serial.begin(115200);
+  #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE && \
+    defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+	// Don't let a non-draining USB host stall loop() for ~2 s per print
+	Serial.setTxTimeoutMs(0);
+#endif
     delay(2000);
 	Serial.println("\n=================================================");
+	Serial.printf("[DEBUG] setup() running on core %d\n", xPortGetCoreID());
 
 	uint32_t t0 = millis();
 
@@ -675,6 +684,11 @@ if (eeprom_read_failed) {
 /** Process one non-blocking machine-control iteration and pending save. */
 void loop()
 {
+	static bool core_printed = false;
+	if (!core_printed) {
+		core_printed = true;
+		Serial.printf("[DEBUG] loop() running on core %d\n", xPortGetCoreID());
+	}
 	switch (machine_state) {
 	case ST_RUN:
 		hb_pattern(40, 960);

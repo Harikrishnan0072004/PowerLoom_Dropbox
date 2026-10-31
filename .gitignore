@@ -1,3 +1,5 @@
 *.patch
 include/ota_config.h
 build/
+*.log
+

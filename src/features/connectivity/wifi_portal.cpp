@@ -1,7 +1,11 @@
-// Wi-Fi setup + firmware update (OTA) web portal for the drop box.
-// Everything here runs in one task (portal_task): only that task touches WiFi,
-// WebServer, DNS and Update, so none of it needs a lock.
 #include <Arduino.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "../../../include/features/connectivity/wifi_portal.h"
+
+#if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_WIFI && DROPBOX_FEATURE_OTA
+
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -12,22 +16,17 @@
 #include <esp_app_desc.h>
 #include <esp_app_format.h>
 
-#include <stdio.h>
-#include <string.h>
-
-#include "../../../include/features/connectivity/wifi_portal.h"
 #include "../../../include/features/connectivity/portal_html.h"
 #include "../../../include/dropbox_state.h"
 #include "../../../include/firmware_version.h"
 
-#if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
 
 #define WP_HOSTNAME        "tilt-loom"   // http://tilt-loom.local
 #define WP_AP_PASS         "tiltloom"    // setup access point password (WPA2 needs 8+ characters)
 #define WP_CONNECT_MS      20000         // first connect attempt at boot
 #define WP_RETRY_MS        30000         // while not joined: try the saved network again this often
 #define WP_CONFIRM_MS      60000         // a new firmware must run this long before it is marked good
-#define WP_TASK_STACK      8192
+#define WP_TASK_STACK      32768
 
 namespace {
 
@@ -389,6 +388,8 @@ static void handle_panel_logs()
 
 static void portal_task(void *)
 {
+	Serial.printf("[WiFi] heap free: %u, psram free: %u (task start)\n",
+		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	refresh_firmware_info();
 	Preferences p;
 	p.begin("wifi", true);
@@ -407,8 +408,10 @@ static void portal_task(void *)
 	WiFi.setAutoReconnect(false);
 	WiFi.onEvent(on_sta_disconnected, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 
+	WiFi.setTxPower(WIFI_POWER_8_5dBm);
 	ap_start();
-	WiFi.setTxPower(WIFI_POWER_19_5dBm);
+	Serial.printf("[WiFi] heap free: %u, psram free: %u (after AP start)\n",
+		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	if (savedSsid.length()) {
 		Serial.printf("[WiFi] connecting to %s (DHCP)...\n", savedSsid.c_str());
 		WiFi.begin(savedSsid.c_str(), savedPass.c_str());
@@ -425,9 +428,13 @@ static void portal_task(void *)
 		Serial.println("[WiFi] no saved network");
 		captive_start();
 	}
+	Serial.printf("[WiFi] heap free: %u, psram free: %u (after captive)\n",
+		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
-	if (MDNS.begin(WP_HOSTNAME))
-		MDNS.addService("http", "tcp", 80);
+	// mDNS disabled: the ESP-IDF mDNS task busy-loops on CPU0 (priority 1) and
+	// starves the idle task, tripping the 5s task watchdog. Use the AP IP instead.
+	Serial.printf("[WiFi] heap free: %u, psram free: %u (after MDNS)\n",
+		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	server.on("/", HTTP_GET, []() { server.send(200, "text/html", PORTAL_HTML); });
 	server.on("/scan", HTTP_GET, handle_scan);
@@ -441,7 +448,11 @@ static void portal_task(void *)
 	server.on("/logs", HTTP_GET, handle_panel_logs);
 	server.on("/update", HTTP_POST, handle_upload_done, handle_upload_chunk);
 	server.onNotFound(handle_not_found);
+	yield();
+	vTaskDelay(pdMS_TO_TICKS(500));
 	server.begin();
+	Serial.printf("[WiFi] heap free: %u, psram free: %u (after server.begin)\n",
+		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	bool wasConnected = false, confirmed = false;
 	uint32_t lastRetry = millis(), lastCheck = 0;
@@ -525,22 +536,22 @@ bool wifi_portal_start(void)
 
 #else
 
-extern "C" bool wifi_portal_start(void)
+bool wifi_portal_start(void)
 {
 	return false;
 }
 
-extern "C" uint8_t wifi_portal_state(void)
+uint8_t wifi_portal_state(void)
 {
 	return WIFI_STATE_OFF;
 }
 
-extern "C" int wifi_portal_rssi(void)
+int wifi_portal_rssi(void)
 {
 	return 0;
 }
 
-extern "C" void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
+void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
 {
 	if (out)
 		memset(out, 0, sizeof(*out));

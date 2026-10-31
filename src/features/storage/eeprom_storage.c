@@ -129,6 +129,8 @@ bool design_load_flash(void)
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 bool run_state_dirty = false;
+static uint8_t eeprom_consecutive_failures = 0;
+#define EEPROM_MAX_CONSECUTIVE_FAILURES 5
 
 void mark_run_state_dirty(void)
 {
@@ -162,6 +164,11 @@ return EEPROM_SELF_TEST_OK;
 
 bool runstate_save(void)
 {
+	if (eeprom_consecutive_failures >= EEPROM_MAX_CONSECUTIVE_FAILURES) {
+		run_state_dirty = false;
+		return false;
+	}
+
 	RunStateRecord record;
 	record.magic = run_state_magic;
 	record.seq = run_state_next_seq;
@@ -175,9 +182,15 @@ bool runstate_save(void)
 	    (uint16_t)(run_state_next_slot * EEPROM_PAGE_BYTES);
 	if (!eeprom_write_page(address, (const uint8_t *)&record,
 			       sizeof(record))) {
+		eeprom_consecutive_failures++;
 		platform_log_line("[EEPROM] run-state save FAILED (I2C error)");
+		if (eeprom_consecutive_failures >= EEPROM_MAX_CONSECUTIVE_FAILURES) {
+			platform_log_line("[EEPROM] too many failures, giving up");
+			run_state_dirty = false;
+		}
 		return false;
 	}
+	eeprom_consecutive_failures = 0;
 	run_state_next_seq++;
 	run_state_next_slot = (run_state_next_slot + 1) % run_state_slot_count;
 	return true;

@@ -170,3 +170,6 @@ The root `partitions.csv` is a 4 MB layout with two 1.625 MB OTA slots, a
 512 KB LittleFS partition, NVS, OTA metadata, and a coredump partition. Use
 only with 4 MB flash modules; do not select a larger flash size without
 adjusting the partition table.
+
+
+ grep -o "DROPBOX_FEATURE_[A-Z_]*=[01]" build.log | sort -u
