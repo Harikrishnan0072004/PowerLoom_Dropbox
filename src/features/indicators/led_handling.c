@@ -59,29 +59,31 @@ void coil_release(uint8_t pin)
 	platform_digital_write(pin, false);
 }
 
-void coil_release_active(void)
+int coil_release_active(void)
 {
+	const int released = (coil_a_energized ? 1 : 0) | (coil_b_energized ? 2 : 0);
 	if (coil_a_energized)
 		coil_release(LED_A);
 	if (coil_b_energized)
 		coil_release(LED_B);
 	coil_a_energized = false;
 	coil_b_energized = false;
+	return released;
 }
 
-void coil_apply_transition(int from_box, int to_box)
+int coil_apply_transition(int from_box, int to_box)
 {
-	const int current_box = from_box < to_box ? from_box : to_box;
-	const int next_box = from_box < to_box ? to_box : from_box;
+	const int lo = from_box < to_box ? from_box : to_box;
+	const int hi = from_box < to_box ? to_box : from_box;
 	bool pulse_a = false;
 	bool pulse_b = false;
 
-	if (current_box == BOX_1 && next_box == BOX_2) {
+	if (lo == BOX_1 && hi == BOX_2) {
 		pulse_a = true;
-	} else if (current_box == BOX_2 && next_box == BOX_3) {
+	} else if (lo == BOX_2 && hi == BOX_3) {
 		pulse_a = true;
 		pulse_b = true;
-	} else if (current_box == BOX_3 && next_box == BOX_4) {
+	} else if (lo == BOX_3 && hi == BOX_4) {
 		pulse_b = true;
 	}
 
@@ -95,5 +97,6 @@ void coil_apply_transition(int from_box, int to_box)
 		coil_release(LED_B);
 	coil_a_energized = pulse_a;
 	coil_b_energized = pulse_b;
+	return (pulse_a ? 1 : 0) | (pulse_b ? 2 : 0);
 }
 #endif

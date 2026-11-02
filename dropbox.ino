@@ -706,6 +706,44 @@ void update_outputs(int pattern_index)
     Serial.println("[LCD DEBUG] lcd_show_status() completed");
 #endif
 }
+
+/* Last box applied to the coils; set from the display at boot. */
+static int box_set = -1;
+
+/* Coil bit mask (1 = A, 2 = B) -> name used in the serial log. */
+static const char *coil_label(int bits)
+{
+	switch (bits) {
+	case 1:
+		return "A";
+	case 2:
+		return "B";
+	case 3:
+		return "A+B";
+	default:
+		return "no pulse";
+	}
+}
+
+/* Apply the reference move logic when the screen box differs from the box
+ * last sent to the coils. Runs only on the HIGH->LOW edge. */
+static void apply_wanted_box(void)
+{
+	if (total_picks <= 0)
+		return;
+
+	const int wanted = shuttle_pattern[current_pick_index];
+	if (wanted == box_set)
+		return;
+
+	coil_release_active();
+	const int bits = coil_apply_transition(box_set, wanted);
+
+	Serial.printf("[BOX] coil %d -> %d  %s\n", box_set, wanted,
+		      coil_label(bits));
+	box_set = wanted;
+}
+
 /** Move the selected pick forward or backward and refresh persisted state. */
 void jog_pick(int delta)
 {
@@ -929,6 +967,11 @@ last_switch_state = sensor_encoder_is_high();
 mark_run_state_dirty();
 update_outputs(current_pick_index);
 
+/* Seed the coil register from the resumed pick; no coil is pulsed here. */
+box_set = shuttle_pattern[current_pick_index];
+Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
+	      total_picks, shuttle_pattern[current_pick_index]);
+
 #if DROPBOX_FEATURE_LCD
 if (eeprom_read_failed) {
     lcd_print_line(0, "EEprom read failed");
@@ -1057,33 +1100,14 @@ void loop()
 		if (last_switch_state == true && cur == false) {
 
 			if (!sensor_encoder_is_high()) {
-				Serial.printf(" High to low\n");
-
-				int completed_index = current_pick_index;
-				int completed_box =
-				    shuttle_pattern[completed_index];
-				bool block_complete =
-				    shuttle_set_pos[completed_index] ==
-				    shuttle_set_len[completed_index];
+				Serial.printf("High to low  (metal in -> pick)\n");
 
 				current_pick_index =
 				    wrap_pick(current_pick_index + 1);
 				picks_woven++;
 				mark_run_state_dirty();
-				Serial.printf("Pick complete | %d/%d\n",
-					      current_pick_index + 1,
-					      total_picks);
 
-				if (block_complete) {
-					Serial.printf("box change\n");
-					int next_box =
-					    shuttle_pattern[current_pick_index];
-					if (next_box != completed_box)
-						coil_apply_transition(
-						    completed_box, next_box);
-				} else {
-					// Serial.printf("same box\n");
-				}
+				apply_wanted_box();
 				update_outputs(current_pick_index);
                  
 				#if DROPBOX_FEATURE_RUNSTATE_EEPROM
@@ -1093,8 +1117,11 @@ void loop()
 				#endif
 			}
 		} else if (last_switch_state == false && cur == true) {
-			Serial.printf("low to High\n");
-			coil_release_active();
+			Serial.printf("low to High  (metal out -> release)\n");
+			const int released = coil_release_active();
+			if (released)
+				Serial.printf("[COIL] released %s\n",
+					      coil_label(released));
 		}
 		last_switch_state = cur;
 #endif

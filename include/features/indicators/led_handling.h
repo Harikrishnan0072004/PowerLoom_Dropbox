@@ -31,10 +31,12 @@ inline void display_box_number(int) {}
 void coil_pulse(uint8_t pin);
 /** De-energize one selected box-transition output. */
 void coil_release(uint8_t pin);
-/** Release only the coils currently energized by a box transition. */
-void coil_release_active(void);
-/** Apply the output combination associated with a box transition. */
-void coil_apply_transition(int from_box, int to_box);
+/** Release only the coils currently energized by a box transition.
+ *  Returns what was released: 1 = A, 2 = B, 3 = A+B, 0 = nothing was on. */
+int coil_release_active(void);
+/** Pulse the coil(s) for a box-to-box move: 1-2 = A, 2-3 = A+B, 3-4 = B.
+ *  Returns the pulse as a bit mask: 1 = A, 2 = B, 3 = A+B, 0 = no pulse. */
+int coil_apply_transition(int from_box, int to_box);
 enum {
 	BOX_0 = 0, // Un-defined
 	BOX_1 = 1,
@@ -46,8 +48,8 @@ enum {
 #else
 inline void coil_pulse(uint8_t) {}
 inline void coil_release(uint8_t) {}
-inline void coil_release_active(void) {}
-inline void coil_apply_transition(int, int) {}
+inline int coil_release_active(void) { return 0; }
+inline int coil_apply_transition(int, int) { return 0; }
 #endif
 
 #ifdef __cplusplus
