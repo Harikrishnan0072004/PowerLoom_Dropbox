@@ -98,8 +98,8 @@ main { max-width: 640px; margin: 0 auto; padding: 0 16px 24px; display: grid; ga
 .kv:first-of-type { border-top: 0; }
 .kv span { color: var(--muted); }
 .kv b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0; }
-.grid3 div {
+.grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+.grid2 div {
   background: #12151c;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -108,8 +108,8 @@ main { max-width: 640px; margin: 0 auto; padding: 0 16px 24px; display: grid; ga
   gap: 4px;
   text-align: center;
 }
-.grid3 span { color: var(--muted); font-size: .75rem; }
-.grid3 b { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.grid2 span { color: var(--muted); font-size: .75rem; }
+.grid2 b { font-size: 1rem; font-variant-numeric: tabular-nums; }
 button {
   font: inherit;
   font-weight: 600;
@@ -139,6 +139,48 @@ input[type="password"], input[type="file"] {
 }
 input[type="file"] { padding: 10px; }
 input::placeholder { color: #5f6779; }
+textarea {
+  width: 100%;
+  min-height: 130px;
+  font: .9rem/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: var(--text);
+  background: #12151c;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 10px 0 0;
+  resize: vertical;
+}
+.design-list {
+  background: #0b0e13;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font: .85rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  overflow-x: auto;
+}
+.design-row { display: flex; align-items: center; gap: 8px; }
+.design-row span { white-space: pre; }
+.chip {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  flex: 0 0 auto;
+}
+.palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
+.palette label { display: grid; gap: 6px; font-size: .72rem; color: var(--muted); }
+.palette input[type="color"] {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 2px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #12151c;
+}
 .stack { display: grid; gap: 10px; margin-top: 12px; }
 .bar { height: 8px; border-radius: 999px; background: #12151c; border: 1px solid var(--line); overflow: hidden; margin-top: 12px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
@@ -161,6 +203,7 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
 @media (max-width: 420px) {
   .state-row { flex-direction: column; align-items: flex-start; gap: 8px; }
   .state { min-width: 0; }
+  .palette { grid-template-columns: repeat(2, 1fr); }
 }
 </style>
 </head>
@@ -182,13 +225,30 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       <div id="lcdpick">PICK —/—</div>
       <div id="lcdnext">NEXT BOX — : —</div>
     </div>
-    <div class="kv"><span>Woven picks</span><b id="repeat">—</b></div>
-    <div class="grid3">
+    <div class="grid2">
       <div><span>Router RSSI</span><b id="rssi">—</b></div>
-      <div><span>Main board</span><b id="mb">—</b></div>
       <div><span>Poll</span><b id="poll">—</b></div>
     </div>
     <div class="kv"><span>Pattern size</span><b id="size">—</b></div>
+  </section>
+
+  <section class="card" aria-labelledby="design-h">
+    <h2 id="design-h">Design</h2>
+    <div id="designlist" class="design-list">—</div>
+    <div class="kv"><span>Totals</span><b id="dtotal">—</b></div>
+    <div class="palette">
+      <label>Box 1<input type="color" id="cbox1" value="#e05252" aria-label="Box 1 colour"></label>
+      <label>Box 2<input type="color" id="cbox2" value="#e0a52c" aria-label="Box 2 colour"></label>
+      <label>Box 3<input type="color" id="cbox3" value="#3d7bd6" aria-label="Box 3 colour"></label>
+      <label>Box 4<input type="color" id="cbox4" value="#2fa36b" aria-label="Box 4 colour"></label>
+    </div>
+    <textarea id="designtext" spellcheck="false" autocapitalize="off" aria-label="Design blocks, one box,picks per line"></textarea>
+    <div class="stack">
+      <button id="dreload" type="button">Load current</button>
+      <button id="dsave" class="primary" type="button">Save design</button>
+    </div>
+    <p class="note" id="dstate"></p>
+    <p class="note">One block per line: box,picks (box 1–4, max 100 blocks and 512 picks). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
   </section>
 
   <section class="card" aria-labelledby="fw-h">
@@ -234,6 +294,7 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   var joinSsid = "";
   var busy = false;
   var statusInflight = false;
+  var designQueuedAt = 0;
 
   function setConn(ok) {
     var el = $("conn");
@@ -285,10 +346,7 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
         "PICK " + num3(col.pick) + "/" + num3(col.total);
       $("lcdnext").textContent =
         "NEXT BOX " + plain(r.next_box) + " : " + plain(r.next_len);
-      $("repeat").textContent =
-        typeof col.repeat === "number" ? String(col.repeat) : "\u2014";
       $("rssi").textContent = dBm(r.router_rssi);
-      $("mb").textContent = dBm(r.mainboard_rssi);
       $("poll").textContent =
         typeof r.poll_ms === "number" ? r.poll_ms + " ms" : "\u2014";
       $("size").textContent =
@@ -315,6 +373,135 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
     }).catch(function () {
       setConn(false);
     });
+  }
+
+  var DESIGN_COLORS_DEFAULT = ["#e05252", "#e0a52c", "#3d7bd6", "#2fa36b"];
+  var designBlocks = [];
+  var designColors = DESIGN_COLORS_DEFAULT.slice();
+
+  function renderDesignRows() {
+    var host = $("designlist");
+    host.textContent = "";
+    if (!designBlocks.length) {
+      host.textContent = "\u2014";
+      return;
+    }
+    designBlocks.forEach(function (b, i) {
+      var row = document.createElement("div");
+      row.className = "design-row";
+      var chip = document.createElement("i");
+      chip.className = "chip";
+      chip.style.background = designColors[b.box - 1] || "#8b93a5";
+      var text = document.createElement("span");
+      text.textContent = "B" + String(i + 1).padStart(2, "0") + " Box" + b.box +
+        " x " + String(b.picks).padStart(3, " ");
+      row.appendChild(chip);
+      row.appendChild(text);
+      host.appendChild(row);
+    });
+  }
+
+  function showColors() {
+    for (var i = 0; i < 4; i++) {
+      $("cbox" + (i + 1)).value = designColors[i];
+    }
+  }
+
+  function saveColors() {
+    var body = new URLSearchParams();
+    body.append("colors", designColors.map(function (c) {
+      return c.replace("#", "");
+    }).join(","));
+    fetch("/design/colors", { method: "POST", body: body, cache: "no-store" })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+      })
+      .then(function (res) {
+        $("dstate").textContent = res.ok ? "Box colours saved." :
+          "Colour save failed: " + (res.j.error || "unknown error");
+      })
+      .catch(function () {
+        $("dstate").textContent = "Offline \u2014 box colours not saved.";
+      });
+  }
+
+  function designStatus(r) {
+    var last = r.last || {};
+    var age = Math.round((last.age_ms || 0) / 1000);
+    if (last.state === "ok") return "Last save: applied " + age + " s ago.";
+    if (last.state === "flash_failed")
+      return "Last save: FLASH SAVE FAILED " + age + " s ago.";
+    if (last.state === "dropped")
+      return "Last save: dropped because the machine was moving.";
+    return "";
+  }
+
+  function loadDesign() {
+    getJSON("/design").then(function (r) {
+      setConn(true);
+      designBlocks = r.blocks || [];
+      designColors = (Array.isArray(r.colors) && r.colors.length === 4 ?
+        r.colors : DESIGN_COLORS_DEFAULT).map(function (c) {
+        return String(c).toLowerCase();
+      });
+      renderDesignRows();
+      showColors();
+      $("dtotal").textContent =
+        (typeof r.total === "number" ? r.total : "\u2014") + " picks / " +
+        (typeof r.count === "number" ? r.count : "\u2014") + " blocks";
+      var state = designStatus(r);
+      var awaiting = false;
+      if (state) {
+        designQueuedAt = 0;
+      } else if (designQueuedAt) {
+        if (Date.now() - designQueuedAt < 10000) {
+          awaiting = true;
+          state = "Queued \u2014 not applied yet; the machine loop has not run it.";
+          setTimeout(loadDesign, 1000);
+        } else {
+          state = "Save was not applied \u2014 the machine loop did not run it.";
+          designQueuedAt = 0;
+        }
+      }
+      if (!awaiting) {
+        $("designtext").value = designBlocks.map(function (b) {
+          return b.box + "," + b.picks;
+        }).join("\n");
+      }
+      $("dstate").textContent = state;
+    }).catch(function () {
+      setConn(false);
+    });
+  }
+
+  function saveDesign() {
+    var btn = $("dsave");
+    btn.disabled = true;
+    btn.textContent = "Saving\u2026";
+    var body = new URLSearchParams();
+    body.append("blocks", $("designtext").value);
+    fetch("/design", { method: "POST", body: body, cache: "no-store" })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+      })
+      .then(function (res) {
+        if (res.ok) {
+          designQueuedAt = Date.now();
+          $("dstate").textContent =
+            "Queued \u2014 waiting for the machine loop\u2026";
+          setTimeout(loadDesign, 700);
+        } else {
+          $("dstate").textContent =
+            "Rejected: " + (res.j.error || "unknown error");
+        }
+      })
+      .catch(function () {
+        $("dstate").textContent = "Offline \u2014 design not saved.";
+      })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = "Save design";
+      });
   }
 
   $("scanbtn").addEventListener("click", function () {
@@ -432,6 +619,20 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
     xhr.send(data);
   });
 
+  for (var ci = 1; ci <= 4; ci++) {
+    $("cbox" + ci).addEventListener("change", (function (index) {
+      return function (e) {
+        designColors[index] = e.target.value.toLowerCase();
+        renderDesignRows();
+        saveColors();
+      };
+    })(ci - 1));
+  }
+
+  $("dreload").addEventListener("click", loadDesign);
+  $("dsave").addEventListener("click", saveDesign);
+
+  loadDesign();
   pollStatus();
   pollInfo();
   setInterval(pollStatus, 500);

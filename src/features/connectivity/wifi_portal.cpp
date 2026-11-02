@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../../../include/features/connectivity/wifi_portal.h"
@@ -42,7 +43,64 @@ volatile int wifiPortalRssi = 0;
 portMUX_TYPE firmwareInfoMux = portMUX_INITIALIZER_UNLOCKED;
 wifi_portal_firmware_t firmwareInfo = {};
 
+static uint32_t boxColor[4] = {0xE05252, 0xE0A52C, 0x3D7BD6, 0x2FA36B};
+
 static volatile uint8_t lastDisconnectReason = 0;
+
+static bool parse_hex_color(const String &text, uint32_t *out)
+{
+	if (text.length() != 6)
+		return false;
+	for (size_t i = 0; i < 6; i++) {
+		const char c = text[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+		      (c >= 'A' && c <= 'F')))
+			return false;
+	}
+	*out = (uint32_t)strtoul(text.c_str(), nullptr, 16);
+	return true;
+}
+
+static void box_colors_load()
+{
+	Preferences p;
+	if (!p.begin("ui", true))
+		return;
+	const String stored = p.getString("boxcolors", "");
+	p.end();
+	if (!stored.length())
+		return;
+
+	uint32_t parsed[4];
+	int pos = 0;
+	for (int i = 0; i < 4; i++) {
+		int comma = stored.indexOf(',', pos);
+		if (comma < 0)
+			comma = stored.length();
+		String part = stored.substring(pos, comma);
+		part.trim();
+		if (!parse_hex_color(part, &parsed[i]))
+			return;
+		pos = comma + 1;
+	}
+	for (int i = 0; i < 4; i++)
+		boxColor[i] = parsed[i];
+}
+
+static bool box_colors_save()
+{
+	char buf[32];
+	snprintf(buf, sizeof buf, "%06x,%06x,%06x,%06x", (unsigned)boxColor[0],
+		 (unsigned)boxColor[1], (unsigned)boxColor[2],
+		 (unsigned)boxColor[3]);
+
+	Preferences p;
+	if (!p.begin("ui", false))
+		return false;
+	const bool ok = p.putString("boxcolors", buf) > 0;
+	p.end();
+	return ok;
+}
 
 static void on_sta_disconnected(arduino_event_id_t, arduino_event_info_t info)
 {
@@ -253,6 +311,185 @@ static void handle_running()
 	server.send(200, "application/json", json);
 }
 
+static const char *design_update_label(DesignUpdateState state)
+{
+	switch (state) {
+	case DESIGN_UPDATE_OK:
+		return "ok";
+	case DESIGN_UPDATE_FLASH_FAILED:
+		return "flash_failed";
+	case DESIGN_UPDATE_DROPPED:
+		return "dropped";
+	default:
+		return "none";
+	}
+}
+
+static void handle_design_get()
+{
+	PatternBlock blocks[MAX_BLOCKS];
+	const int count = design_snapshot(blocks, MAX_BLOCKS);
+	int total = 0;
+	for (int i = 0; i < count; i++)
+		total += blocks[i].picks;
+
+	const DesignUpdateState state = design_update_state();
+
+	String json = "{";
+	json += "\"count\":" + String(count) + ",";
+	json += "\"total\":" + String(total) + ",";
+	json += "\"max_blocks\":" + String(MAX_BLOCKS) + ",";
+	json += "\"max_picks\":" + String(MAX_PICKS_TOTAL) + ",";
+	json += "\"colors\":[";
+	for (int i = 0; i < 4; i++) {
+		char hex[8];
+		snprintf(hex, sizeof hex, "#%06x", (unsigned)boxColor[i]);
+		if (i)
+			json += ",";
+		json += "\"" + String(hex) + "\"";
+	}
+	json += "],";
+	json += "\"last\":{\"state\":\"" + String(design_update_label(state)) +
+		"\",\"age_ms\":" +
+		String(state == DESIGN_UPDATE_NONE ? 0 : design_update_age_ms()) +
+		"},";
+	json += "\"blocks\":[";
+	for (int i = 0; i < count; i++) {
+		if (i)
+			json += ",";
+		json += "{\"box\":" + String(blocks[i].box) +
+			",\"picks\":" + String(blocks[i].picks) + "}";
+	}
+	json += "]}";
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", json);
+}
+
+static void send_design_error(int code, const char *error)
+{
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(code, "application/json",
+		    String("{\"ok\":false,\"error\":\"") + error + "\"}");
+}
+
+static void handle_design_colors()
+{
+	if (!server.hasArg("colors")) {
+		send_design_error(400, "missing colors");
+		return;
+	}
+
+	const String body = server.arg("colors");
+	uint32_t parsed[4];
+	int count = 0;
+	int pos = 0;
+
+	while (pos < (int)body.length() && count < 4) {
+		int comma = body.indexOf(',', pos);
+		if (comma < 0)
+			comma = body.length();
+		String part = body.substring(pos, comma);
+		part.trim();
+		if (!parse_hex_color(part, &parsed[count])) {
+			send_design_error(400,
+					  "colors must be four rrggbb values");
+			return;
+		}
+		count++;
+		pos = comma + 1;
+	}
+
+	if (count != 4) {
+		send_design_error(400, "need four colors");
+		return;
+	}
+
+	uint32_t previous[4];
+	for (int i = 0; i < 4; i++) {
+		previous[i] = boxColor[i];
+		boxColor[i] = parsed[i];
+	}
+
+	if (!box_colors_save()) {
+		for (int i = 0; i < 4; i++)
+			boxColor[i] = previous[i];
+		send_design_error(500, "could not save colors");
+		return;
+	}
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handle_design_post()
+{
+	if (!server.hasArg("blocks")) {
+		send_design_error(400, "missing blocks");
+		return;
+	}
+
+	const String body = server.arg("blocks");
+	PatternBlock blocks[MAX_BLOCKS];
+	int count = 0;
+	int pos = 0;
+
+	while (pos < (int)body.length()) {
+		int nl = body.indexOf('\n', pos);
+		if (nl < 0)
+			nl = body.length();
+
+		String line = body.substring(pos, nl);
+		pos = nl + 1;
+		line.trim();
+		if (!line.length())
+			continue;
+
+		if (count >= MAX_BLOCKS) {
+			send_design_error(400, "too many blocks");
+			return;
+		}
+
+		const char *text = line.c_str();
+		char *end = nullptr;
+		const long box = strtol(text, &end, 10);
+		if (end == text || *end != ',') {
+			send_design_error(400, "each line must be box,picks");
+			return;
+		}
+		const char *picks_text = end + 1;
+		const long picks = strtol(picks_text, &end, 10);
+		if (end == picks_text || *end != '\0') {
+			send_design_error(400, "each line must be box,picks");
+			return;
+		}
+
+		blocks[count].box = (int)box;
+		blocks[count].picks = (int)picks;
+		count++;
+	}
+
+	if (count == 0) {
+		send_design_error(400, "design is empty");
+		return;
+	}
+
+	switch (design_request_update(blocks, count)) {
+	case DESIGN_REQUEST_OK:
+		server.sendHeader("Cache-Control", "no-store");
+		server.send(200, "application/json", "{\"ok\":true}");
+		return;
+	case DESIGN_REQUEST_INVALID:
+		send_design_error(400,
+				  "box 1-4, picks 1-999, max 100 blocks / 512 picks");
+		return;
+	default:
+		send_design_error(409,
+				  "machine still moving (wait 2 s after it stops) or a save is already queued");
+		return;
+	}
+}
+
 static void handle_link()
 {
 	String json = "{";
@@ -425,6 +662,7 @@ static void portal_task(void *)
 	savedSsid = p.getString("ssid", "");
 	savedPass = p.getString("pass", "");
 	p.end();
+	box_colors_load();
 
 	uint64_t mac = ESP.getEfuseMac();
 	snprintf(apSsid, sizeof apSsid, "TilT-Loom-%02X%02X",
@@ -470,6 +708,9 @@ static void portal_task(void *)
 	server.on("/save", HTTP_POST, handle_save);
 	server.on("/info", HTTP_GET, handle_info);
 	server.on("/running", HTTP_GET, handle_running);
+	server.on("/design", HTTP_GET, handle_design_get);
+	server.on("/design", HTTP_POST, handle_design_post);
+	server.on("/design/colors", HTTP_POST, handle_design_colors);
 	server.on("/link", HTTP_GET, handle_link);
 	server.on("/menu", HTTP_GET, handle_menu);
 	server.on("/command", HTTP_POST, handle_command);

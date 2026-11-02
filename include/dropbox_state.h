@@ -32,6 +32,19 @@ typedef struct RunStateRecord {
 
 typedef enum MachineState { ST_RUN, ST_JAM } MachineState;
 
+typedef enum DesignRequestResult {
+	DESIGN_REQUEST_OK = 0,
+	DESIGN_REQUEST_INVALID = 1,
+	DESIGN_REQUEST_BUSY = 2
+} DesignRequestResult;
+
+typedef enum DesignUpdateState {
+	DESIGN_UPDATE_NONE = 0,
+	DESIGN_UPDATE_OK = 1,
+	DESIGN_UPDATE_FLASH_FAILED = 2,
+	DESIGN_UPDATE_DROPPED = 3
+} DesignUpdateState;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -82,6 +95,16 @@ void ui_error(const char *msg);
 void program_design(void);
 /** Show the active design until the operator exits. */
 void design_view(void);
+/** Validate and queue a replacement design for the machine loop to apply. */
+DesignRequestResult design_request_update(const PatternBlock *blocks, int count);
+/** Apply a queued design; called from the machine loop only. */
+void design_service_pending(void);
+/** Copy the active design blocks; returns the number copied. */
+int design_snapshot(PatternBlock *out, int max);
+/** Outcome of the most recent queued design update. */
+DesignUpdateState design_update_state(void);
+/** Milliseconds since that outcome. */
+uint32_t design_update_age_ms(void);
 /** Handle the operator menu for reviewing or replacing the design. */
 void run_menu(void);
 /** Refresh the displays for the selected pattern entry. */

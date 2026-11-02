@@ -424,6 +424,165 @@ void design_view()
 	}
 }
 
+/* --- Web design updates -------------------------------------------------
+ * The portal task runs on core 0 and must never touch design_spec or the
+ * shuttle arrays: the machine loop rewrites them when it applies a queued
+ * design. One pending slot, applied between loop() iterations. */
+
+#define DESIGN_IDLE_MS 2000
+
+#if defined(ARDUINO_ARCH_ESP32)
+static portMUX_TYPE designMux = portMUX_INITIALIZER_UNLOCKED;
+#define DESIGN_LOCK()   do { portENTER_CRITICAL(&designMux); } while (0)
+#define DESIGN_UNLOCK() do { portEXIT_CRITICAL(&designMux); } while (0)
+#else
+#define DESIGN_LOCK()   do { } while (0)
+#define DESIGN_UNLOCK() do { } while (0)
+#endif
+
+static PatternBlock designPendingBlocks[MAX_BLOCKS];
+static volatile int designPendingCount = 0;
+static volatile bool designPending = false;
+static volatile int designLastSeenPick = -1;
+static volatile uint32_t designLastPickChangeMs = 0;
+static volatile DesignUpdateState designLastState = DESIGN_UPDATE_NONE;
+static volatile uint32_t designLastStateMs = 0;
+
+static void design_track_idle()
+{
+	const int idx = current_pick_index;
+	if (idx != designLastSeenPick) {
+		designLastSeenPick = idx;
+		designLastPickChangeMs = millis();
+	}
+}
+
+static bool design_machine_idle()
+{
+	return machine_state != ST_JAM &&
+	       (uint32_t)(millis() - designLastPickChangeMs) >= DESIGN_IDLE_MS;
+}
+
+DesignRequestResult design_request_update(const PatternBlock *blocks, int count)
+{
+	if (!blocks || count < 1 || count > MAX_BLOCKS)
+		return DESIGN_REQUEST_INVALID;
+
+	int total = 0;
+	for (int i = 0; i < count; i++) {
+		if (blocks[i].box < 1 || blocks[i].box > 4 ||
+		    blocks[i].picks < 1 ||
+		    blocks[i].picks > MAX_PICKS_PER_BLOCK)
+			return DESIGN_REQUEST_INVALID;
+		total += blocks[i].picks;
+		if (total > MAX_PICKS_TOTAL)
+			return DESIGN_REQUEST_INVALID;
+	}
+
+	if (!design_machine_idle())
+		return DESIGN_REQUEST_BUSY;
+
+	bool queued = false;
+	DESIGN_LOCK();
+	if (!designPending) {
+		for (int i = 0; i < count; i++)
+			designPendingBlocks[i] = blocks[i];
+		designPendingCount = count;
+		designPending = true;
+		queued = true;
+	}
+	DESIGN_UNLOCK();
+
+	return queued ? DESIGN_REQUEST_OK : DESIGN_REQUEST_BUSY;
+}
+
+void design_service_pending(void)
+{
+	if (!designPending)
+		return;
+
+	PatternBlock blocks[MAX_BLOCKS];
+	int count = 0;
+	DESIGN_LOCK();
+	if (designPending) {
+		count = designPendingCount;
+		for (int i = 0; i < count; i++)
+			blocks[i] = designPendingBlocks[i];
+		designPending = false;
+	}
+	DESIGN_UNLOCK();
+
+	if (count <= 0)
+		return;
+
+	if (!design_machine_idle()) {
+		designLastState = DESIGN_UPDATE_DROPPED;
+		designLastStateMs = millis();
+		Serial.println(
+		    "[DESIGN] web update dropped: machine is moving");
+		return;
+	}
+
+	coil_release_active();
+	display_box_number(-1);
+
+	DESIGN_LOCK();
+	for (int i = 0; i < count; i++)
+		design_spec[i] = blocks[i];
+	spec_count = count;
+	DESIGN_UNLOCK();
+
+	const bool saved = design_save_flash();
+
+	if (!decompress_pattern()) {
+		Serial.println(
+		    "[DESIGN] web design could not expand; restoring default");
+		design_load_default();
+		decompress_pattern();
+	}
+
+	current_pick_index = 0;
+	picks_woven = 0;
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	last_switch_state = sensor_encoder_is_high();
+	last_degree_ms = millis();
+	mark_run_state_dirty();
+	update_outputs(current_pick_index);
+
+	designLastState = saved ? DESIGN_UPDATE_OK : DESIGN_UPDATE_FLASH_FAILED;
+	designLastStateMs = millis();
+	Serial.printf(
+	    "[DESIGN] web update applied: %d blocks, %d picks, flash %s\n",
+	    spec_count, total_picks, saved ? "ok" : "FAILED");
+}
+
+int design_snapshot(PatternBlock *out, int max)
+{
+	if (!out || max <= 0)
+		return 0;
+
+	DESIGN_LOCK();
+	int count = spec_count;
+	if (count > max)
+		count = max;
+	for (int i = 0; i < count; i++)
+		out[i] = design_spec[i];
+	DESIGN_UNLOCK();
+
+	return count;
+}
+
+DesignUpdateState design_update_state(void)
+{
+	return designLastState;
+}
+
+uint32_t design_update_age_ms(void)
+{
+	return (uint32_t)(millis() - designLastStateMs);
+}
+
 /** Handle the operator menu for reviewing or replacing the active design. */
 void run_menu()
 {
@@ -787,6 +946,8 @@ void loop()
 		core_printed = true;
 		Serial.printf("[DEBUG] loop() running on core %d\n", xPortGetCoreID());
 	}
+	design_track_idle();
+	design_service_pending();
 	switch (machine_state) {
 	case ST_RUN:
 		hb_pattern(40, 960);
