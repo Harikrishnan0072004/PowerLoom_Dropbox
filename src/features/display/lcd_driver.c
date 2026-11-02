@@ -5,12 +5,42 @@
 
 #if DROPBOX_FEATURE_LCD
 static uint8_t lcd_backlight = LCD_BIT_BL;
-
 static void lcd_i2c_write(uint8_t data)
 {
-	platform_i2c_begin_transmission(LCD_ADDR);
-	platform_i2c_write(data);
-	platform_i2c_end_transmission(true);
+    static uint8_t failures = 0;
+
+    platform_i2c_begin_transmission(LCD_ADDR);
+    platform_i2c_write(data);
+
+    int result = platform_i2c_end_transmission(true);
+
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    platform_log(
+        "[LCD I2C] ADDR=0x%02X DATA=0x%02X STATUS=%d\n",
+        LCD_ADDR,
+        data,
+        result
+    );
+#endif
+
+    if (result == 0) {
+        failures = 0;
+        return;
+    }
+
+    failures++;
+    platform_log(
+        "[LCD ERROR] I2C transmission failed! DATA=0x%02X ERROR=%d\n",
+        data,
+        result
+    );
+
+    if (failures == 3) {
+        const bool ok = platform_i2c_recover_ping(LCD_ADDR);
+        platform_log("[LCD] bus recovery ping: %s\n",
+                     ok ? "ACK (backpack alive)"
+                        : "NO ACK (check power/wiring)");
+    }
 }
 
 static void lcd_pulse_enable(uint8_t data)
@@ -23,15 +53,45 @@ static void lcd_pulse_enable(uint8_t data)
 
 static void lcd_write4(uint8_t nibble, uint8_t mode)
 {
-	lcd_pulse_enable(
-	    (uint8_t)(((nibble & 0x0F) << 4) | mode | lcd_backlight));
+    uint8_t data =
+        (uint8_t)(((nibble & 0x0F) << 4) |
+                  mode |
+                  lcd_backlight);
+
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    platform_log(
+        "[LCD NIBBLE] nibble=0x%X I2C_DATA=0x%02X RS=%d BL=%d\n",
+        nibble & 0x0F,
+        data,
+        (mode & LCD_BIT_RS) ? 1 : 0,
+        (lcd_backlight != 0) ? 1 : 0
+    );
+#endif
+
+    lcd_pulse_enable(data);
 }
 
 static void lcd_send(uint8_t value, bool is_data)
 {
-	uint8_t mode = is_data ? LCD_BIT_RS : 0x00;
-	lcd_write4(value >> 4, mode);
-	lcd_write4(value & 0x0F, mode);
+    uint8_t mode = is_data ? LCD_BIT_RS : 0x00;
+
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    if (is_data) {
+        platform_log(
+            "[LCD DATA] Char='%c' HEX=0x%02X\n",
+            (value >= 32 && value <= 126) ? value : '.',
+            value
+        );
+    } else {
+        platform_log(
+            "[LCD CMD] Command=0x%02X\n",
+            value
+        );
+    }
+#endif
+
+    lcd_write4(value >> 4, mode);
+    lcd_write4(value & 0x0F, mode);
 }
 
 static void lcd_command(uint8_t command)
@@ -87,66 +147,96 @@ void lcd_backlight_set(bool on)
 
 void lcd_init(void)
 {
-	if (!board_i2c_init()) {
-		platform_log_line("[I2C] Bus initialization failed");
-	}
+    platform_log_line("[LCD] Initialization started");
 
-	platform_delay(50);
-	lcd_write4(0x03, 0);
-	platform_delay(5);
-	lcd_write4(0x03, 0);
-	platform_delay_us(150);
-	lcd_write4(0x03, 0);
-	platform_delay_us(150);
-	lcd_write4(0x02, 0);
+    if (!board_i2c_init()) {
+        platform_log_line("[LCD ERROR] I2C initialization failed");
+    }
 
-	lcd_command(0x28);
-	lcd_command(0x0C);
-	lcd_command(0x06);
-	lcd_clear();
+    platform_delay(50);
+
+    platform_log_line("[LCD] Initializing 4-bit mode");
+
+    lcd_write4(0x03, 0);
+    platform_delay(5);
+
+    lcd_write4(0x03, 0);
+    platform_delay_us(150);
+
+    lcd_write4(0x03, 0);
+    platform_delay_us(150);
+
+    lcd_write4(0x02, 0);
+
+    platform_log_line("[LCD] Sending configuration commands");
+
+    lcd_command(0x28);  // 4-bit, 2-line, 5x8 font
+    lcd_command(0x0C);  // Display ON, cursor OFF
+    lcd_command(0x06);  // Entry mode
+    lcd_clear();        // Clear display
+
+    platform_log_line("[LCD] Initialization completed");
 }
 
 void lcd_print_line(uint8_t row, const char *text)
 {
-	lcd_set_cursor(0, row);
-	uint8_t i = 0;
-	while (text[i] != '\0' && i < LCD_COLS) {
-		lcd_char(text[i]);
-		i++;
-	}
-	while (i < LCD_COLS) {
-		lcd_char(' ');
-		i++;
-	}
+    if (row >= LCD_ROWS || text == NULL) {
+        return;
+    }
+
+    lcd_set_cursor(0, row);
+
+    uint8_t i = 0;
+
+    while (i < LCD_COLS && text[i] != '\0') {
+        lcd_char(text[i]);
+        i++;
+    }
+
+    while (i < LCD_COLS) {
+        lcd_char(' ');
+        i++;
+    }
 }
+
 
 void lcd_show_status(int pattern_index)
 {
-	char line[LCD_COLS + 1];
-	const int box = shuttle_pattern[pattern_index];
+    // Check that the requested pick index is valid
+    if (pattern_index < 0 || pattern_index >= total_picks) {
+        lcd_clear();
+        lcd_print_line(0, "INVALID PICK INDEX");
+        return;
+    }
 
-	char box_str[LCD_COLS + 1];
-	snprintf(box_str, sizeof(box_str), "BOX %d", box);
-	snprintf(line, sizeof(line), "%-18.18sR*", box_str);
-	lcd_print_line(0, line);
+    char line[LCD_COLS + 1];
+    const int box = shuttle_pattern[pattern_index];
 
-	snprintf(line, sizeof(line), "SET  %3d/%-3d",
-		 shuttle_set_pos[pattern_index],
-		 shuttle_set_len[pattern_index]);
-	lcd_print_line(1, line);
+    char box_str[LCD_COLS + 1];
+    snprintf(box_str, sizeof(box_str), "BOX %d", box);
+    snprintf(line, sizeof(line), "%-18.18sR*", box_str);
+    lcd_print_line(0, line);
 
-	snprintf(line, sizeof(line), "PICK %3d/%-3d", pattern_index + 1,
-		 total_picks);
-	lcd_print_line(2, line);
+    snprintf(line, sizeof(line), "SET  %3d/%-3d",
+             shuttle_set_pos[pattern_index],
+             shuttle_set_len[pattern_index]);
+    lcd_print_line(1, line);
 
-	const int remaining_in_block =
-	    shuttle_set_len[pattern_index] - shuttle_set_pos[pattern_index];
-	const int next_index =
-	    wrap_pick(pattern_index + remaining_in_block + 1);
-	snprintf(line, sizeof(line), "NEXT BOX %d : %d",
-		 shuttle_pattern[next_index], shuttle_set_len[next_index]);
-	lcd_print_line(3, line);
+    snprintf(line, sizeof(line), "PICK %3d/%-3d",
+             pattern_index + 1, total_picks);
+    lcd_print_line(2, line);
+
+    const int remaining_in_block =
+        shuttle_set_len[pattern_index] - shuttle_set_pos[pattern_index];
+
+    const int next_index =
+        wrap_pick(pattern_index + remaining_in_block + 1);
+
+    snprintf(line, sizeof(line), "NEXT BOX %d : %d",
+             shuttle_pattern[next_index], shuttle_set_len[next_index]);
+    lcd_print_line(3, line);
 }
+
 
 void lcd_show_jam(void)
 {

@@ -3,6 +3,10 @@
  * board_config.h for RP2040, ESP32-WROOM, or ESP32-S3-WROOM-1. */
 
 #include <Arduino.h>
+#if defined(ARDUINO_ARCH_ESP32)
+#include <esp_ota_ops.h>
+#include <esp_system.h>
+#endif
 
 #include "include/dropbox_state.h"
 #include "include/features/storage/eeprom_storage.h"
@@ -14,6 +18,9 @@
 #include "include/boot_banner.h"
 #include "include/firmware_version.h"
 #include "include/platform_api.h"
+
+/* TEST ONLY: bring the OTA portal up on every boot. Set to 0 for production. */
+#define DROPBOX_OTA_PORTAL_ON_BOOT 1
 
 const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
 				       {'5', '6', '7', '8'},
@@ -457,7 +464,11 @@ void run_menu()
 			pick_incremented_flag = true;
 			last_switch_state = sensor_encoder_is_high();
 			mark_run_state_dirty();
+			Serial.println("[I2C] rescan BEFORE first redraw:");
+			i2c_scan();
 			update_outputs(current_pick_index);
+			Serial.println("[I2C] rescan AFTER first redraw:");
+			i2c_scan();
 			return;
 		} else if (k == '3') {
 #if DROPBOX_FEATURE_OTA
@@ -507,12 +518,26 @@ void run_menu()
 /** Update both the BCD display and LCD for the selected pick. */
 void update_outputs(int pattern_index)
 {
-	int box_number = shuttle_pattern[pattern_index];
-	display_box_number(box_number);
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    Serial.printf(
+        "[LCD DEBUG] update_outputs called: index=%d\n",
+        pattern_index
+    );
+#endif
 
-	lcd_show_status(pattern_index);
+    int box_number = shuttle_pattern[pattern_index];
+    display_box_number(box_number);
+
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    Serial.println("[LCD DEBUG] Calling lcd_show_status()");
+#endif
+
+    lcd_show_status(pattern_index);
+
+#if DROPBOX_FEATURE_LCD_VERBOSE_LOG
+    Serial.println("[LCD DEBUG] lcd_show_status() completed");
+#endif
 }
-
 /** Move the selected pick forward or backward and refresh persisted state. */
 void jog_pick(int delta)
 {
@@ -536,30 +561,84 @@ void jog_pick(int delta)
 	update_outputs(current_pick_index);
 }
 
+#if defined(ARDUINO_ARCH_ESP32)
+/** Name the reset cause so a crash is distinguishable from a normal restart. */
+static const char *reset_reason_name(esp_reset_reason_t reason)
+{
+	switch (reason) {
+	case ESP_RST_POWERON:
+		return "POWERON";
+	case ESP_RST_EXT:
+		return "EXT_PIN";
+	case ESP_RST_SW:
+		return "SW (esp_restart)";
+	case ESP_RST_PANIC:
+		return "PANIC";
+	case ESP_RST_INT_WDT:
+		return "INT_WDT";
+	case ESP_RST_TASK_WDT:
+		return "TASK_WDT";
+	case ESP_RST_WDT:
+		return "OTHER_WDT";
+	case ESP_RST_DEEPSLEEP:
+		return "DEEPSLEEP";
+	case ESP_RST_BROWNOUT:
+		return "BROWNOUT";
+	case ESP_RST_SDIO:
+		return "SDIO";
+	case ESP_RST_USB:
+		return "USB";
+	case ESP_RST_JTAG:
+		return "JTAG";
+	case ESP_RST_EFUSE:
+		return "EFUSE";
+	case ESP_RST_PWR_GLITCH:
+		return "PWR_GLITCH";
+	case ESP_RST_CPU_LOCKUP:
+		return "CPU_LOCKUP";
+	default:
+		return "UNKNOWN";
+	}
+}
+#endif
+
 /** Initialize the selected board, interfaces, design, and run position. */
 void setup()
 {
+	board_rs485_idle();
 
 	Serial.begin(115200);
-  #if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE && \
+    delay(2000);
+
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE && \
     defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
 	// Don't let a non-draining USB host stall loop() for ~2 s per print
 	Serial.setTxTimeoutMs(0);
 #endif
-    delay(2000);
 	Serial.println("\n=================================================");
 	Serial.printf("[DEBUG] setup() running on core %d\n", xPortGetCoreID());
+#if defined(ARDUINO_ARCH_ESP32)
+	const esp_reset_reason_t boot_reason = esp_reset_reason();
+	const esp_partition_t *run_slot = esp_ota_get_running_partition();
+	Serial.printf("[BOOT] reset reason: %s (%d), flash %u KB, slot %s @0x%06X\n",
+		      reset_reason_name(boot_reason), (int)boot_reason,
+		      (unsigned)(ESP.getFlashChipSize() / 1024),
+		      run_slot ? run_slot->label : "?",
+		      run_slot ? (unsigned)run_slot->address : 0u);
+#endif
+#if defined(RS485_TX_PIN) && defined(RS485_RX_PIN)
+	Serial.printf("[RS485] TX=%d held at 0, RX=%d input\n", RS485_TX_PIN,
+		      RS485_RX_PIN);
+#endif
 
-	uint32_t t0 = millis();
-
-	// Wait for CDC serial with yield so the watchdog stays fed.
-	while (!Serial && millis() - t0 < 2000) {
-		delay(1);
-	}
+	// uint32_t t0 = millis();
+	// // Wait for CDC serial with yield so the watchdog stays fed.
+	// while (!Serial && millis() - t0 < 2000) {
+	// 	delay(1);
+	// }
 
 	board_init_gpio();
 	hb_blink(3, 120);
-
 	bcd_init();
 	lcd_init();
 #if DROPBOX_FEATURE_LCD
@@ -567,14 +646,13 @@ void setup()
 	delay(2000);
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-#if !DROPBOX_FEATURE_LCD
-	// if (!board_i2c_init()) {
-	// 	Serial.println("[I2C] Bus initialization failed");
-	// }
-#endif
+	#if !DROPBOX_FEATURE_LCD
+		if (!board_i2c_init()) {
+			Serial.println("[I2C] Bus initialization failed");
+		}
+	#endif
 	i2c_scan();
-	const EepromSelfTestResult eeprom_result = eeprom_self_test();
-
+const EepromSelfTestResult eeprom_result = eeprom_self_test();
 		#if DROPBOX_FEATURE_LCD
          lcd_clear();
 		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED) {
@@ -587,8 +665,26 @@ void setup()
 		delay(2000);
 		#endif
 #endif
-	keypad_init();
+#if DROPBOX_OTA_PORTAL_ON_BOOT && DROPBOX_FEATURE_OTA && \
+    defined(ARDUINO_ARCH_ESP32)
+	if (wifi_portal_start())
+		Serial.println("[WiFi] Portal up at boot (test build)");
+	else
+		Serial.println("[WiFi] Could not start the portal task");
+#endif
+#if DROPBOX_FEATURE_OTA && defined(ARDUINO_ARCH_ESP32)
+	if (ota_booted_from_update()) {
+		Serial.println("[OTA] running a freshly installed image");
+		lcd_print_line(0, "FIRMWARE UPDATED");
+		lcd_print_line(1, "Update booted");
+		lcd_print_line(2, "Confirming in 60s");
+		lcd_print_line(3, "Do not power off");
+		delay(3000);
+	}
 
+#endif
+
+	keypad_init();
 	Serial.println("\n=================================================");
 	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + 20x4\n",
 		      DROPBOX_PRODUCT_NAME);
@@ -600,18 +696,20 @@ void setup()
 	// if (!board_filesystem_init())
 	// 	Serial.println("[FILESYSTEM] Storage unavailable");
 
+	bool design_loaded = false;
 #if DROPBOX_FEATURE_DESIGN_STORAGE
 	if (!board_storage_init(design_storage_bytes)) {
 		Serial.println(
-		    "[FLASH] EEPROM emulation initialization failed");
-		lcd_print_line(0, "STORAGE ERROR");
-		while (true) {
-		}
+		    "[FLASH] EEPROM emulation initialization failed; using default design");
+	} else {
+		design_loaded = design_load_flash();
 	}
+#else
+	design_loaded = design_load_flash();
 #endif
-	if (!design_load_flash()) {
+	if (!design_loaded) {
 		design_load_default();
-		Serial.println("[FLASH] No valid saved design; using default");
+	Serial.println("[FLASH] Using built-in default design");
 	}
 
 	if (!decompress_pattern()) {
@@ -845,10 +943,29 @@ void loop()
 
 #if DROPBOX_FEATURE_OTA && defined(ARDUINO_ARCH_ESP32)
 	static bool ota_confirmed = false;
-	if (!ota_confirmed && millis() >= 60000) {
-		ota_confirmed = true;
-		if (!ota_confirm_boot())
-			Serial.println("[OTA] Could not confirm the running image");
+	static bool ota_confirm_message = false;
+	static uint32_t ota_confirm_message_at = 0;
+if (!ota_confirmed &&
+    ota_booted_from_update() &&
+    millis() >= 60000) {
+    if (ota_confirm_boot()) {
+        ota_confirmed = true;
+        Serial.println("[OTA] Image confirmed; rollback cancelled");
+        lcd_print_line(0, "OTA CONFIRMED");
+        lcd_print_line(1, "Rollback cancelled");
+       ota_confirm_message = true;
+		ota_confirm_message_at = millis();
+    } else {
+        ota_confirmed = true;
+        Serial.println("[OTA] Could not confirm the running image");
+        lcd_print_line(0, "OTA CONFIRM FAILED");
+        lcd_print_line(1, "Image still pending");
+    }
+}
+	if (ota_confirm_message &&
+	    millis() - ota_confirm_message_at >= 2000) {
+		update_outputs(current_pick_index);
+		ota_confirm_message = false;
 	}
 #endif
 }

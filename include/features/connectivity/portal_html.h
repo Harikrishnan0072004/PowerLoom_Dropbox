@@ -81,7 +81,19 @@ main { max-width: 640px; margin: 0 auto; padding: 0 16px 24px; display: grid; ga
 }
 .state.run { color: var(--ok); }
 .state.stop { color: var(--muted); }
-.state-txt { display: grid; gap: 2px; }
+.lcd {
+  background: #0b0e13;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font: 600 .95rem/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  letter-spacing: .06em;
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  overflow-x: auto;
+}
+.lcd-row { display: flex; justify-content: space-between; gap: 12px; }
 .kv { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line); }
 .kv:first-of-type { border-top: 0; }
 .kv span { color: var(--muted); }
@@ -163,18 +175,14 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
     <h2 id="status-h">Machine status</h2>
     <div class="state-row">
       <div id="state" class="state stop">—</div>
-      <div class="state-txt">
-        <div class="kv" style="border:0;padding:0">
-          <span>Design</span><b id="design">—</b>
-        </div>
-        <div class="kv" style="border:0;padding:0">
-          <span>Pick</span><b id="pick">—</b>
-        </div>
-        <div class="kv" style="border:0;padding:0">
-          <span>Repeat</span><b id="repeat">—</b>
-        </div>
-      </div>
     </div>
+    <div class="lcd" aria-label="Running screen">
+      <div class="lcd-row"><span id="lcdbox">BOX —</span><span>R*</span></div>
+      <div id="lcdset">SET  —/—</div>
+      <div id="lcdpick">PICK —/—</div>
+      <div id="lcdnext">NEXT BOX — : —</div>
+    </div>
+    <div class="kv"><span>Woven picks</span><b id="repeat">—</b></div>
     <div class="grid3">
       <div><span>Router RSSI</span><b id="rssi">—</b></div>
       <div><span>Main board</span><b id="mb">—</b></div>
@@ -225,6 +233,7 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   var $ = function (id) { return document.getElementById(id); };
   var joinSsid = "";
   var busy = false;
+  var statusInflight = false;
 
   function setConn(ok) {
     var el = $("conn");
@@ -249,19 +258,33 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
     return value + " dBm";
   }
 
+  function num3(value) {
+    if (typeof value !== "number") return "  \u2014";
+    return String(value).padStart(3, " ");
+  }
+
+  function plain(value) {
+    return typeof value === "number" ? String(value) : "\u2014";
+  }
+
   function pollStatus() {
-    if (busy) return;
+    if (busy || statusInflight) return;
+    statusInflight = true;
     getJSON("/running").then(function (r) {
       setConn(true);
       var running = r.running === true;
+      var jam = r.jam === true;
       var st = $("state");
-      st.textContent = running ? "RUNNING" : "STOPPED";
+      st.textContent = jam ? "JAM" : running ? "RUNNING" : "STOPPED";
       st.className = "state " + (running ? "run" : "stop");
       var col = (r.col && r.col[0]) || {};
-      $("design").textContent = col.file || "\u2014";
-      $("pick").textContent =
-        (typeof col.pick === "number" ? col.pick : "\u2014") +
-        " / " + (typeof col.total === "number" ? col.total : "\u2014");
+      $("lcdbox").textContent = "BOX " + plain(r.box);
+      $("lcdset").textContent =
+        "SET  " + num3(r.set_pos) + "/" + num3(r.set_len);
+      $("lcdpick").textContent =
+        "PICK " + num3(col.pick) + "/" + num3(col.total);
+      $("lcdnext").textContent =
+        "NEXT BOX " + plain(r.next_box) + " : " + plain(r.next_len);
       $("repeat").textContent =
         typeof col.repeat === "number" ? String(col.repeat) : "\u2014";
       $("rssi").textContent = dBm(r.router_rssi);
@@ -273,6 +296,8 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
         (typeof r.nc === "number" ? r.nc : "\u2014") + " cols";
     }).catch(function () {
       setConn(false);
+    }).then(function () {
+      statusInflight = false;
     });
   }
 
@@ -402,12 +427,14 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       note.textContent = "Upload interrupted. The drop box was not updated.";
       note.className = "note err";
     });
-    xhr.send(file);
+    var data = new FormData();
+     data.append("firmware", file);
+    xhr.send(data);
   });
 
   pollStatus();
   pollInfo();
-  setInterval(pollStatus, 2000);
+  setInterval(pollStatus, 500);
   setInterval(pollInfo, 5000);
 })();
 </script>

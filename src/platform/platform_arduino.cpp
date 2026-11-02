@@ -104,6 +104,16 @@ bool board_init_gpio(void)
 	return true;
 }
 
+/* Hold the RS485 TTL side low so the module's idle LED stays dark. */
+void board_rs485_idle(void)
+{
+#if defined(RS485_TX_PIN) && defined(RS485_RX_PIN)
+	pinMode(RS485_TX_PIN, OUTPUT);
+	digitalWrite(RS485_TX_PIN, LOW);
+	pinMode(RS485_RX_PIN, INPUT);
+#endif
+}
+
 bool board_i2c_init(void)
 {
 #if defined(ARDUINO_ARCH_RP2040)
@@ -264,6 +274,29 @@ size_t platform_i2c_request_from(uint8_t address, size_t length)
 int platform_i2c_read(void)
 {
 	return PLATFORM_I2C_BUS.read();
+}
+
+bool platform_i2c_recover_ping(uint8_t address)
+{
+	PLATFORM_I2C_BUS.end();
+
+	/* 9 clocks release a slave that is holding SDA low */
+	pinMode(I2C_SDA, INPUT_PULLUP);
+	pinMode(I2C_SCL, OUTPUT);
+	for (int i = 0; i < 9; i++) {
+		digitalWrite(I2C_SCL, LOW);
+		delayMicroseconds(5);
+		digitalWrite(I2C_SCL, HIGH);
+		delayMicroseconds(5);
+	}
+	pinMode(I2C_SDA, INPUT_PULLUP);
+
+	if (!board_i2c_init()) {
+		return false;
+	}
+
+	PLATFORM_I2C_BUS.beginTransmission(address);
+	return PLATFORM_I2C_BUS.endTransmission() == 0;
 }
 
 bool platform_wifi_connect(void)

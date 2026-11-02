@@ -10,7 +10,7 @@
 | Symptom | Device resets when starting the OTA portal (menu `3` → `A`) |
 | Root cause | PSRAM enabled in the build on a board/config where PSRAM use is not reliable |
 | Fix | Build with `PSRAM=disabled` |
-| Status | Portal starts and stays up; OTA upload not yet exercised end to end |
+| Status | Portal starts and stays up with PSRAM disabled; OTA upload still requires an end-to-end hardware test |
 
 ## 1. Trigger path
 
@@ -135,6 +135,12 @@ In `Tools/multi_board_gui.py`, `ESP32-S3-WROOM-1`:
 ```
 
 Result: the portal AP starts, the web server runs, and the device stays up.
+
+After changing this board option, build the firmware and flash it once over
+USB/serial. OTA is handled by the currently running image, so changing the
+build setting alone does not affect an image that is already rebooting during
+an upload. Once the PSRAM-disabled image is running, retry OTA and confirm the
+portal reports that the image was written and verified.
 
 ## 6. If PSRAM is needed later
 

@@ -3,7 +3,8 @@
 #include <string.h>
 
 #include "../../../include/features/connectivity/wifi_portal.h"
-
+#include "../../../include/features/display/lcd_driver.h"
+#include "../../../include/features/indicators/led_handling.h"
 #if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_WIFI && DROPBOX_FEATURE_OTA
 
 #include <WiFi.h>
@@ -209,14 +210,27 @@ static void handle_info()
 	server.send(200, "application/json", json);
 }
 
-// Minimal running-state stub so the Home tab does not crash the JS.
+// Running-state snapshot: mirrors the four LCD status lines.
 static void handle_running()
 {
+	const int idx = current_pick_index;
+	const bool idx_valid = total_picks > 0 && idx >= 0 && idx < total_picks;
+	int box = 0, set_pos = 0, set_len = 0, next_box = 0, next_len = 0;
+	if (idx_valid) {
+		box = shuttle_pattern[idx];
+		set_pos = shuttle_set_pos[idx];
+		set_len = shuttle_set_len[idx];
+		const int next_idx = wrap_pick(idx + (set_len - set_pos) + 1);
+		next_box = shuttle_pattern[next_idx];
+		next_len = shuttle_set_len[next_idx];
+	}
+
 	String json = "{";
 	json += "\"valid\":true,";
 	json += "\"link\":true,";
 	json += "\"usb\":false,";
 	json += "\"running\":" + String(machine_state == ST_RUN ? "true" : "false") + ",";
+	json += "\"jam\":" + String(machine_state == ST_JAM ? "true" : "false") + ",";
 	json += "\"busy\":0,";
 	json += "\"test_mode\":0,";
 	json += "\"runmode\":1,";
@@ -224,10 +238,15 @@ static void handle_running()
 	json += "\"router_rssi\":" + String(wifiPortalRssi) + ",";
 	json += "\"mainboard_rssi\":-127,";
 	json += "\"poll_ms\":1000,";
+	json += "\"box\":" + String(box) + ",";
+	json += "\"set_pos\":" + String(set_pos) + ",";
+	json += "\"set_len\":" + String(set_len) + ",";
+	json += "\"next_box\":" + String(next_box) + ",";
+	json += "\"next_len\":" + String(next_len) + ",";
 	json += "\"nr\":1,\"nc\":1,";
 	json += "\"folder\":\"-\",";
 	json += "\"col\":[";
-	json += "{\"file\":\"-\",\"pick\":" + String(current_pick_index + 1) +
+	json += "{\"file\":\"-\",\"pick\":" + String(idx + 1) +
 		",\"total\":" + String(total_picks) + ",\"repeat\":" + String(picks_woven) + "}";
 	json += "]}";
 	server.sendHeader("Cache-Control", "no-store");
@@ -369,7 +388,17 @@ static void handle_upload_done()
 	if (otaDone && !otaFailed) {
 		server.send(200, "text/plain", "OK");
 		Serial.println("[OTA] restarting into the new firmware");
-		delay(1000);
+		Serial.flush();
+		coil_release_active();
+		for (int n = 3; n > 0; n--) {
+			char line[LCD_COLS + 1];
+			lcd_print_line(0, "OTA UPDATE");
+			lcd_print_line(1, "Image written OK");
+			snprintf(line, sizeof line, "Restarting in %d...", n);
+			lcd_print_line(2, line);
+			lcd_print_line(3, "Do not power off");
+			delay(1000);
+		}
 		ESP.restart();
 	} else {
 		server.send(500, "text/plain",

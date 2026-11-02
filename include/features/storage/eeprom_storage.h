@@ -34,15 +34,15 @@ typedef enum {
     RUNSTATE_LOAD_READ_FAILED
 } RunStateLoadResult;
 
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
-/** Mark the current run position for persistence on the next loop pass. */
-
-void mark_run_state_dirty(void);
 typedef enum {
     EEPROM_SELF_TEST_WRITE_FAILED,
     EEPROM_SELF_TEST_READ_FAILED,
     EEPROM_SELF_TEST_OK
 } EepromSelfTestResult;
+
+#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+/** Mark the current run position for persistence on the next loop pass. */
+void mark_run_state_dirty(void);
 
 EepromSelfTestResult eeprom_self_test(void);
 /** Append the current run position to the external EEPROM log. */
@@ -53,9 +53,9 @@ RunStateLoadResult runstate_load_latest(void);
 /** Ignore run-state dirty marks when run-state persistence is disabled. */
 inline void mark_run_state_dirty(void) {}
 /** Report that the external EEPROM self-test is unavailable. */
-inline bool eeprom_self_test(void)
+inline EepromSelfTestResult eeprom_self_test(void)
 {
-	return false;
+    return EEPROM_SELF_TEST_WRITE_FAILED;
 }
 /** Report that run-state persistence is disabled. */
 inline bool runstate_save(void)

@@ -19,6 +19,7 @@ bool platform_digital_read(uint8_t pin);
 void platform_digital_write(uint8_t pin, bool high);
 
 bool board_init_gpio(void);
+void board_rs485_idle(void);
 bool board_i2c_init(void);
 bool board_storage_init(size_t bytes);
 void board_storage_read(size_t address, void *data, size_t length);
@@ -39,6 +40,8 @@ size_t platform_i2c_write_bytes(const uint8_t *data, size_t length);
 int platform_i2c_end_transmission(bool send_stop);
 size_t platform_i2c_request_from(uint8_t address, size_t length);
 int platform_i2c_read(void);
+/* Diagnostic: reset the bus, free a stuck slave, re-init and ping. */
+bool platform_i2c_recover_ping(uint8_t address);
 
 #ifdef __cplusplus
 }

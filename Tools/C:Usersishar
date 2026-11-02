@@ -1,0 +1,728 @@
+import os
+import queue
+import serial
+import serial.tools.list_ports
+import subprocess
+import threading
+import tkinter as tk
+from tkinter import filedialog, ttk, messagebox
+from tkinter.scrolledtext import ScrolledText
+
+# Board configurations
+BOARD_CONFIGS = {
+    "esp32": {
+        "fqbn": "esp32:esp32:esp32",
+        "build_dir": "build_esp32",
+        "log_name": "build_esp32.log",
+        "flash_method": "esptool",
+    },
+    "esp32s3": {
+        "fqbn_base": "esp32:esp32:esp32s3:PSRAM=opi,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB",
+        "build_dir": "build",
+        "log_name": "build.log",
+        "flash_method": "arduino-cli",
+    },
+    "rp2040": {
+        "fqbn": "rp2040:rp2040:rpipico",
+        "build_dir": "build_rp2040",
+        "log_name": "build_rp2040.log",
+        "flash_method": "picotool",
+    },
+}
+
+# Macro definitions
+COMMON_MACROS = [
+    ("ENABLE_WIFI", "Enable WiFi connectivity"),
+    ("ENABLE_BLE", "Enable Bluetooth Low Energy"),
+    ("USE_LVGL", "Enable LVGL graphics library"),
+    ("DEBUG_MODE", "Enable debug logging"),
+    ("USE_MODBUS", "Enable Modbus protocol"),
+]
+
+BOARD_SPECIFIC_MACROS = {
+    "esp32": [
+        ("ESP32_WROOM", "ESP32 WROOM specific features"),
+    ],
+    "esp32s3": [
+        ("USB_HOST_MODE", "Enable USB Host/Pendrive mode"),
+        ("USE_NATIVE_USB", "Use native USB CDC"),
+    ],
+    "rp2040": [
+        ("RP2040_PIO", "Enable PIO peripheral"),
+        ("DUAL_CORE", "Enable dual-core processing"),
+    ],
+}
+
+# Window themes
+THEMES = {
+    "blue": {
+        "bg": "#e3f2fd",
+        "fg": "#0d47a1",
+        "button_bg": "#2196f3",
+        "button_fg": "white",
+        "label_bg": "#bbdefb",
+    },
+    "green": {
+        "bg": "#e8f5e9",
+        "fg": "#1b5e20",
+        "button_bg": "#4caf50",
+        "button_fg": "white",
+        "label_bg": "#c8e6c9",
+    },
+    "red": {
+        "bg": "#ffebee",
+        "fg": "#b71c1c",
+        "button_bg": "#f44336",
+        "button_fg": "white",
+        "label_bg": "#ffcdd2",
+    },
+}
+
+
+class MultiBoardGUI:
+    def __init__(self, root, window_id=0, theme="blue"):
+        self.root = root
+        self.window_id = window_id
+        self.theme = THEMES[theme]
+        
+        self.root.title(f"Multi-Board Controller - Window {window_id + 1}")
+        self.root.geometry("850x800")
+        self.root.configure(bg=self.theme["bg"])
+        
+        self.serial_port = None
+        self.is_monitoring = False
+        self.busy = False
+        self.compile_process = None
+        self.flash_process = None
+        
+        self.selected_board = tk.StringVar(value="esp32s3")
+        self.selected_baudrate = tk.StringVar(value="230400")
+        self.macro_vars = {}
+        
+        self.setup_ui()
+    
+    def setup_ui(self):
+        # Main container
+        main_frame = tk.Frame(self.root, bg=self.theme["bg"])
+        main_frame.pack(fill="both", expand=True, padx=10, pady=10)
+        
+        # Board Selection Frame
+        board_frame = ttk.LabelFrame(
+            main_frame, 
+            text=" Board Configuration ",
+            style="Custom.TLabelframe"
+        )
+        board_frame.pack(fill="x", pady=5)
+        board_frame.configure(style="Custom.TLabelframe")
+        
+        # Configure custom style
+        style = ttk.Style()
+        style.configure(
+            "Custom.TLabelframe",
+            background=self.theme["bg"],
+            foreground=self.theme["fg"]
+        )
+        style.configure(
+            "Custom.TLabelframe.Label",
+            background=self.theme["bg"],
+            foreground=self.theme["fg"],
+            font=("Arial", 10, "bold")
+        )
+        
+        board_select_frame = tk.Frame(board_frame, bg=self.theme["bg"])
+        board_select_frame.pack(fill="x", padx=10, pady=5)
+        
+        tk.Label(
+            board_select_frame,
+            text="Select Board:",
+            bg=self.theme["bg"],
+            fg=self.theme["fg"],
+            font=("Arial", 9, "bold")
+        ).pack(side="left", padx=5)
+        
+        board_combo = ttk.Combobox(
+            board_select_frame,
+            textvariable=self.selected_board,
+            values=["esp32", "esp32s3", "rp2040"],
+            state="readonly",
+            width=15
+        )
+        board_combo.pack(side="left", padx=5)
+        board_combo.bind("<<ComboboxSelected>>", self.on_board_change)
+        
+        tk.Label(
+            board_select_frame,
+            text="Baud Rate:",
+            bg=self.theme["bg"],
+            fg=self.theme["fg"],
+            font=("Arial", 9, "bold")
+        ).pack(side="left", padx=(20, 5))
+        
+        baud_combo = ttk.Combobox(
+            board_select_frame,
+            textvariable=self.selected_baudrate,
+            values=["9600", "115200", "230400", "460800", "921600"],
+            state="readonly",
+            width=10
+        )
+        baud_combo.pack(side="left", padx=5)
+        
+        # Active FQBN display
+        self.fqbn_label = tk.Label(
+            board_frame,
+            text="Active FQBN: ",
+            bg=self.theme["label_bg"],
+            fg=self.theme["fg"],
+            font=("Arial", 8),
+            wraplength=700,
+            justify="left"
+        )
+        self.fqbn_label.pack(fill="x", padx=10, pady=5)
+        self.update_fqbn_display()
+        
+        # Macro Control Frame
+        macro_frame = ttk.LabelFrame(
+            main_frame,
+            text=" Compile-Time Macros ",
+            style="Custom.TLabelframe"
+        )
+        macro_frame.pack(fill="x", pady=5)
+        
+        self.macro_container = tk.Frame(macro_frame, bg=self.theme["bg"])
+        self.macro_container.pack(fill="x", padx=10, pady=5)
+        
+        self.setup_macro_checkboxes()
+        
+        # USB Mode Frame (for ESP32-S3)
+        self.usb_frame = ttk.LabelFrame(
+            main_frame,
+            text=" USB Mode (ESP32-S3 only) ",
+            style="Custom.TLabelframe"
+        )
+        self.usb_frame.pack(fill="x", pady=5)
+        
+        self.host_mode_var = tk.BooleanVar(value=True)
+        self.usb_checkbox = ttk.Checkbutton(
+            self.usb_frame,
+            text="Enable USB Host / Pendrive Mode",
+            variable=self.host_mode_var,
+            command=self.update_fqbn_display
+        )
+        self.usb_checkbox.pack(anchor="w", padx=10, pady=5)
+        
+        # Paths Frame
+        path_frame = ttk.LabelFrame(
+            main_frame,
+            text=" Project Paths ",
+            style="Custom.TLabelframe"
+        )
+        path_frame.pack(fill="x", pady=5)
+        
+        tk.Label(
+            path_frame,
+            text="Sketch Folder:",
+            bg=self.theme["bg"],
+            fg=self.theme["fg"]
+        ).grid(row=0, column=0, sticky="w", padx=5, pady=5)
+        
+        self.sketch_path_var = tk.StringVar(value=os.getcwd())
+        tk.Entry(
+            path_frame,
+            textvariable=self.sketch_path_var,
+            width=50
+        ).grid(row=0, column=1, padx=5, pady=5)
+        
+        tk.Button(
+            path_frame,
+            text="Browse",
+            command=self.browse_sketch,
+            bg=self.theme["button_bg"],
+            fg=self.theme["button_fg"]
+        ).grid(row=0, column=2, padx=5, pady=5)
+        
+        # COM Port Frame
+        port_frame = ttk.LabelFrame(
+            main_frame,
+            text=" Serial Port ",
+            style="Custom.TLabelframe"
+        )
+        port_frame.pack(fill="x", pady=5)
+        
+        tk.Label(
+            port_frame,
+            text="Port:",
+            bg=self.theme["bg"],
+            fg=self.theme["fg"]
+        ).pack(side="left", padx=5)
+        
+        self.port_combo = ttk.Combobox(
+            port_frame,
+            width=15,
+            state="readonly"
+        )
+        self.port_combo.pack(side="left", padx=5)
+        self.refresh_ports()
+        
+        tk.Button(
+            port_frame,
+            text="Refresh",
+            command=self.refresh_ports,
+            bg=self.theme["button_bg"],
+            fg=self.theme["button_fg"]
+        ).pack(side="left", padx=5)
+        
+        # Control Buttons Frame
+        btn_frame = tk.Frame(main_frame, bg=self.theme["bg"])
+        btn_frame.pack(fill="x", pady=5)
+        
+        self.compile_btn = tk.Button(
+            btn_frame,
+            text="Compile",
+            command=self.start_compile_thread,
+            bg=self.theme["button_bg"],
+            fg=self.theme["button_fg"],
+            font=("Arial", 9, "bold"),
+            width=15
+        )
+        self.compile_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        self.stop_compile_btn = tk.Button(
+            btn_frame,
+            text="Stop Compile",
+            command=self.stop_compile,
+            bg="#ff5722",
+            fg="white",
+            font=("Arial", 9, "bold"),
+            width=15,
+            state="disabled"
+        )
+        self.stop_compile_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        self.flash_btn = tk.Button(
+            btn_frame,
+            text="Flash",
+            command=self.start_flash_thread,
+            bg=self.theme["button_bg"],
+            fg=self.theme["button_fg"],
+            font=("Arial", 9, "bold"),
+            width=15
+        )
+        self.flash_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        self.stop_flash_btn = tk.Button(
+            btn_frame,
+            text="Stop Flash",
+            command=self.stop_flash,
+            bg="#ff5722",
+            fg="white",
+            font=("Arial", 9, "bold"),
+            width=15,
+            state="disabled"
+        )
+        self.stop_flash_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        # Serial Monitor Buttons
+        monitor_btn_frame = tk.Frame(main_frame, bg=self.theme["bg"])
+        monitor_btn_frame.pack(fill="x", pady=5)
+        
+        self.monitor_btn = tk.Button(
+            monitor_btn_frame,
+            text="Start Serial Monitor",
+            command=self.toggle_serial_monitor,
+            bg=self.theme["button_bg"],
+            fg=self.theme["button_fg"],
+            font=("Arial", 9, "bold"),
+            width=20
+        )
+        self.monitor_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        self.clear_btn = tk.Button(
+            monitor_btn_frame,
+            text="Clear Terminal",
+            command=self.clear_console,
+            bg="#757575",
+            fg="white",
+            font=("Arial", 9, "bold"),
+            width=20
+        )
+        self.clear_btn.pack(side="left", expand=True, fill="x", padx=2)
+        
+        # Console Log Frame
+        log_frame = ttk.LabelFrame(
+            main_frame,
+            text=" Console Output ",
+            style="Custom.TLabelframe"
+        )
+        log_frame.pack(fill="both", expand=True, pady=5)
+        
+        self.console = ScrolledText(
+            log_frame,
+            wrap="word",
+            height=15,
+            font=("Consolas", 9),
+            bg="#263238",
+            fg="#aed581"
+        )
+        self.console.pack(fill="both", expand=True, padx=5, pady=5)
+        
+        # Thread-safe log queue
+        self.log_queue = queue.Queue()
+        self.poll_log_queue()
+    
+    def setup_macro_checkboxes(self):
+        for widget in self.macro_container.winfo_children():
+            widget.destroy()
+        self.macro_vars.clear()
+        
+        board = self.selected_board.get()
+        
+        row = 0
+        col = 0
+        for macro_name, macro_desc in COMMON_MACROS:
+            var = tk.BooleanVar(value=False)
+            cb = ttk.Checkbutton(
+                self.macro_container,
+                text=f"{macro_name}",
+                variable=var
+            )
+            cb.grid(row=row, column=col, sticky="w", padx=5, pady=2)
+            self.macro_vars[macro_name] = var
+            col += 1
+            if col >= 3:
+                col = 0
+                row += 1
+        
+        if board in BOARD_SPECIFIC_MACROS:
+            row += 1
+            tk.Label(
+                self.macro_container,
+                text="Board-Specific Macros:",
+                bg=self.theme["bg"],
+                fg=self.theme["fg"],
+                font=("Arial", 9, "bold")
+            ).grid(row=row, column=0, columnspan=3, sticky="w", padx=5, pady=(10, 5))
+            row += 1
+            
+            for macro_name, macro_desc in BOARD_SPECIFIC_MACROS[board]:
+                var = tk.BooleanVar(value=False)
+                cb = ttk.Checkbutton(
+                    self.macro_container,
+                    text=f"{macro_name}",
+                    variable=var
+                )
+                cb.grid(row=row, column=0, columnspan=3, sticky="w", padx=15, pady=2)
+                self.macro_vars[macro_name] = var
+                row += 1
+    
+    def on_board_change(self, event=None):
+        board = self.selected_board.get()
+        
+        if board == "esp32s3":
+            self.usb_frame.pack(fill="x", pady=5)
+        else:
+            self.usb_frame.pack_forget()
+        
+        self.setup_macro_checkboxes()
+        self.update_fqbn_display()
+    
+    def update_fqbn_display(self):
+        fqbn = self.get_fqbn()
+        self.fqbn_label.config(text=f"Active FQBN: {fqbn}")
+    
+    def get_fqbn(self):
+        board = self.selected_board.get()
+        config = BOARD_CONFIGS[board]
+        
+        if board == "esp32s3":
+            if self.host_mode_var.get():
+                usb_params = "USBMode=default,CDCOnBoot=default"
+            else:
+                usb_params = "USBMode=hwcdc,CDCOnBoot=cdc"
+            return f"{config['fqbn_base']},{usb_params}"
+        else:
+            return config["fqbn"]
+    
+    def get_macro_flags(self):
+        flags = []
+        for macro_name, var in self.macro_vars.items():
+            if var.get():
+                flags.append(f"-D{macro_name}")
+        return flags
+    
+    def browse_sketch(self):
+        dir_selected = filedialog.askdirectory()
+        if dir_selected:
+            self.sketch_path_var.set(dir_selected)
+    
+    def refresh_ports(self):
+        ports = [port.device for port in serial.tools.list_ports.comports()]
+        self.port_combo["values"] = ports
+        if ports:
+            self.port_combo.current(0)
+        else:
+            self.port_combo.set("")
+    
+    def log(self, message):
+        self.log_queue.put(message)
+    
+    def poll_log_queue(self):
+        lines = []
+        while True:
+            try:
+                lines.append(self.log_queue.get_nowait())
+            except queue.Empty:
+                break
+        if lines:
+            self.console.insert(tk.END, "\n".join(lines) + "\n")
+            self.console.see(tk.END)
+        self.root.after(50, self.poll_log_queue)
+    
+    def clear_console(self):
+        self.console.delete("1.0", tk.END)
+        if self.serial_port and self.serial_port.is_open:
+            self.serial_port.reset_input_buffer()
+    
+    def set_busy(self, state):
+        self.busy = state
+        compile_state = "disabled" if state else "normal"
+        flash_state = "disabled" if state else "normal"
+        stop_compile_state = "normal" if state else "disabled"
+        stop_flash_state = "normal" if state else "disabled"
+        
+        self.root.after(0, lambda: self.compile_btn.config(state=compile_state))
+        self.root.after(0, lambda: self.flash_btn.config(state=flash_state))
+        self.root.after(0, lambda: self.stop_compile_btn.config(state=stop_compile_state))
+        self.root.after(0, lambda: self.stop_flash_btn.config(state=stop_flash_state))
+    
+    def stop_compile(self):
+        if self.compile_process:
+            try:
+                self.compile_process.terminate()
+                self.log("[INFO] Compile process terminated by user")
+            except Exception as e:
+                self.log(f"[ERROR] Failed to terminate compile: {e}")
+    
+    def stop_flash(self):
+        if self.flash_process:
+            try:
+                self.flash_process.terminate()
+                self.log("[INFO] Flash process terminated by user")
+            except Exception as e:
+                self.log(f"[ERROR] Failed to terminate flash: {e}")
+    
+    def run_command(self, cmd, sketch_dir, log_file_name, is_compile=False):
+        log_file_path = os.path.join(sketch_dir, log_file_name)
+        with open(log_file_path, "w", encoding="utf-8") as log_file:
+            process = subprocess.Popen(
+                cmd,
+                shell=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            
+            if is_compile:
+                self.compile_process = process
+            else:
+                self.flash_process = process
+            
+            for line in process.stdout:
+                line_str = line.strip()
+                self.log(line_str)
+                log_file.write(line_str + "\n")
+                log_file.flush()
+            
+            process.wait()
+            
+            if is_compile:
+                self.compile_process = None
+            else:
+                self.flash_process = None
+            
+            return process.returncode
+    
+    def start_compile_thread(self):
+        if self.busy:
+            return
+        threading.Thread(target=self.compile_code, daemon=True).start()
+    
+    def compile_code(self):
+        self.set_busy(True)
+        try:
+            self._compile()
+        finally:
+            self.set_busy(False)
+    
+    def _compile(self):
+        sketch = self.sketch_path_var.get()
+        sketch_name = os.path.basename(sketch)
+        board = self.selected_board.get()
+        config = BOARD_CONFIGS[board]
+        fqbn = self.get_fqbn()
+        build_dir = config["build_dir"]
+        log_name = config["log_name"]
+        macro_flags = self.get_macro_flags()
+        
+        self.log(f"\n[INFO] Compiling for {board} ({sketch_name})")
+        self.log(f"[INFO] FQBN: {fqbn}")
+        if macro_flags:
+            self.log(f"[INFO] Macros: {' '.join(macro_flags)}")
+        
+        try:
+            wsl_path_res = subprocess.run(
+                ["wsl.exe", "wslpath", "-u", sketch],
+                capture_output=True,
+                text=True,
+                shell=True,
+            )
+            wsl_path = wsl_path_res.stdout.strip()
+            if not wsl_path:
+                wsl_path = sketch.replace("\\", "/")
+        except Exception:
+            wsl_path = sketch.replace("\\", "/")
+        
+        cache_dir = f"{sketch_name}_{board}"
+        
+        macro_str = " ".join([f'-DLV_CONF_INCLUDE_SIMPLE' if flag == "-DLV_CONF_INCLUDE_SIMPLE" else flag for flag in macro_flags])
+        if not macro_str:
+            macro_str = "-DLV_CONF_INCLUDE_SIMPLE"
+        else:
+            macro_str = f"-DLV_CONF_INCLUDE_SIMPLE {macro_str}"
+        
+        wsl_cmd = (
+            f'wsl.exe bash -c "export PATH=\\$PATH:\\$HOME/bin:\\$HOME/.local/bin:/usr/local/bin; '
+            f'cd \\"{wsl_path}\\" && '
+            f'mkdir -p ~/.cache/arduino-build/{cache_dir} && '
+            f'arduino-cli compile --build-property \\"compiler.cpp.extra_flags={macro_str}\\" '
+            f'--build-property \\"compiler.c.extra_flags={macro_str}\\" '
+            f'-v --jobs 0 --warnings none '
+            f'--build-path ~/.cache/arduino-build/{cache_dir} '
+            f'--output-dir ./{build_dir} --fqbn \\"{fqbn}\\" ."'
+        )
+        
+        code = self.run_command(wsl_cmd, sketch, log_name, is_compile=True)
+        
+        if code == 0:
+            self.log(f"[SUCCESS] Compile OK for {board}!")
+            self.log(f"[INFO] Output: {os.path.join(sketch, build_dir, sketch_name + '.ino.bin')}")
+        else:
+            self.log(f"[ERROR] Compilation failed for {board}")
+    
+    def start_flash_thread(self):
+        if self.busy:
+            return
+        threading.Thread(target=self.flash_code, daemon=True).start()
+    
+    def flash_code(self):
+        self.set_busy(True)
+        try:
+            self._flash()
+        finally:
+            self.set_busy(False)
+    
+    def _flash(self):
+        sketch = self.sketch_path_var.get()
+        sketch_name = os.path.basename(sketch)
+        board = self.selected_board.get()
+        config = BOARD_CONFIGS[board]
+        build_dir = config["build_dir"]
+        port = self.port_combo.get()
+        fqbn = self.get_fqbn()
+        baudrate = self.selected_baudrate.get()
+        
+        if not port:
+            self.log("[ERROR] Please select a valid COM port")
+            return
+        
+        merged_bin = os.path.join(sketch, build_dir, f"{sketch_name}.ino.merged.bin")
+        if not os.path.exists(merged_bin):
+            self.log(f"[ERROR] {merged_bin} not found. Compile first.")
+            return
+        
+        if self.is_monitoring:
+            self.toggle_serial_monitor()
+        
+        self.log(f"\n[INFO] Flashing {board} via {port} at {baudrate} baud...")
+        
+        if board == "esp32":
+            cmd = (
+                f'python -m esptool --chip esp32 --port {port} --baud {baudrate} '
+                f'write-flash 0x0 "{merged_bin}"'
+            )
+        elif board == "rp2040":
+            cmd = (
+                f'arduino-cli upload -p "{port}" --fqbn "{fqbn}" '
+                f'--input-dir "{os.path.join(sketch, build_dir)}" '
+                f'"{sketch}"'
+            )
+        else:
+            cmd = (
+                f'arduino-cli upload -p "{port}" --fqbn "{fqbn}" '
+                f'--input-dir "{os.path.join(sketch, build_dir)}" '
+                f'"{sketch}"'
+            )
+        
+        code = self.run_command(cmd, sketch, config["log_name"], is_compile=False)
+        
+        if code == 0:
+            self.log(f"[SUCCESS] {board} flashed successfully!")
+        else:
+            self.log(f"[ERROR] Flashing failed for {board}")
+    
+    def toggle_serial_monitor(self):
+        if not self.is_monitoring:
+            port = self.port_combo.get()
+            if not port:
+                self.log("[ERROR] Please select a valid COM port for monitoring")
+                return
+            
+            try:
+                baudrate = int(self.selected_baudrate.get())
+                self.serial_port = serial.Serial(port, baudrate=baudrate, timeout=1)
+                self.is_monitoring = True
+                self.monitor_btn.config(text="Stop Serial Monitor")
+                self.log(f"\n[INFO] Serial monitor started on {port} at {baudrate} baud")
+                threading.Thread(target=self.read_serial_loop, daemon=True).start()
+            except Exception as e:
+                self.log(f"[ERROR] Could not open port {port}: {e}")
+        else:
+            self.is_monitoring = False
+            if self.serial_port and self.serial_port.is_open:
+                self.serial_port.close()
+            self.monitor_btn.config(text="Start Serial Monitor")
+            self.log("\n[INFO] Serial monitor stopped")
+    
+    def read_serial_loop(self):
+        while self.is_monitoring:
+            try:
+                if self.serial_port and self.serial_port.is_open:
+                    line = self.serial_port.readline()
+                    if line:
+                        decoded = line.decode("utf-8", errors="ignore").strip()
+                        if decoded:
+                            self.log(decoded)
+            except Exception:
+                break
+
+
+def create_window(root, window_id, theme):
+    if window_id == 0:
+        win = root
+    else:
+        win = tk.Toplevel(root)
+    
+    app = MultiBoardGUI(win, window_id, theme)
+    return app
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    
+    themes = ["blue", "green", "red"]
+    apps = []
+    
+    for i in range(3):
+        app = create_window(root, i, themes[i])
+        apps.append(app)
+    
+    root.mainloop()

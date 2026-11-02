@@ -20,11 +20,20 @@
 
 #define I2C_SDA 8
 #define I2C_SCL 9
-#define I2C_HZ 400000UL
+#define I2C_HZ 100000UL
 
-static const uint8_t bcd_pins[4] = {13, 14, 42, 16};
+/* RS485 module UART side: TX is the ESP output, RX is the module output. */
+#define RS485_TX_PIN 17
+#define RS485_RX_PIN 16
+
+static const uint8_t bcd_pins[4] = {13, 14, 42, 48};
 static const uint8_t kp_row_pins[4] = {47, 18, 5, 4};
 static const uint8_t kp_col_pins[4] = {38, 39, 3, 15};
 
 //byte pin_rows[ROW_NUM] = {47, 18, 5, 4};
 //byte pin_column[COLUMN_NUM] = {38, 39, 3, 15};
+
+// Pins you can’t use19 and 20: USB D-/D+.
+// 0, EN, 43 and 44 (TXD0/RXD0): programming and boot. IO0 is also a strapping pin.
+// 35, 36, 37: NC on the module, and 26-32 aren’t exposed.
+// 45 and 46: strapping pins. Usable as outputs, but avoid them for switches.
