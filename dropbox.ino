@@ -22,6 +22,13 @@
 /* TEST ONLY: bring the OTA portal up on every boot. Set to 0 for production. */
 #define DROPBOX_OTA_PORTAL_ON_BOOT 1
 
+/* ESP32 FreeRTOS exposes the calling core; single-core parts are always 0. */
+#if defined(ARDUINO_ARCH_ESP32)
+#define DROPBOX_CORE_ID() xPortGetCoreID()
+#else
+#define DROPBOX_CORE_ID() 0
+#endif
+
 const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
 				       {'5', '6', '7', '8'},
 				       {'9', '0', '*', 'L'},
@@ -638,8 +645,10 @@ void run_menu()
 			char confirm = keypad_wait_key();
 			if (confirm == 'A') {
 				coil_release_active();
+#if defined(ARDUINO_ARCH_ESP32)
 				Serial.printf("[OTA] heap free: %u, psram free: %u (before portal)\n",
 					      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+#endif
 				lcd_print_line(0, "Starting portal");
 				lcd_print_line(1, "Keep machine stopped");
 				lcd_print_line(2, "");
@@ -775,7 +784,7 @@ void setup()
 	Serial.setTxTimeoutMs(0);
 #endif
 	Serial.println("\n=================================================");
-	Serial.printf("[DEBUG] setup() running on core %d\n", xPortGetCoreID());
+	Serial.printf("[DEBUG] setup() running on core %d\n", DROPBOX_CORE_ID());
 #if defined(ARDUINO_ARCH_ESP32)
 	const esp_reset_reason_t boot_reason = esp_reset_reason();
 	const esp_partition_t *run_slot = esp_ota_get_running_partition();
@@ -944,7 +953,7 @@ void loop()
 	static bool core_printed = false;
 	if (!core_printed) {
 		core_printed = true;
-		Serial.printf("[DEBUG] loop() running on core %d\n", xPortGetCoreID());
+		Serial.printf("[DEBUG] loop() running on core %d\n", DROPBOX_CORE_ID());
 	}
 	design_track_idle();
 	design_service_pending();
