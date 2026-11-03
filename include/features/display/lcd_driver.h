@@ -3,6 +3,11 @@
 #include "../../dropbox_state.h"
 #include "lcd_layout.h"
 
+#if DROPBOX_LCD_16X2
+/** lcd_menu_select() result that asks the caller to open service mode. */
+#define LCD_MENU_SERVICE (-2)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -24,7 +29,7 @@ void lcd_show_status(int pattern_index, bool running);
 void lcd_show_jam(void);
 #if DROPBOX_LCD_16X2
 /** Run the 2-line scrolling popup menu and return the chosen 0-based
- *  index, or -1 when the operator presses * (back). */
+ *  index, -1 for back, or LCD_MENU_SERVICE. */
 int lcd_menu_select(void);
 #endif
 

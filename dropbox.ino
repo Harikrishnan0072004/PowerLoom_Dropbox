@@ -10,6 +10,8 @@
 
 #include "include/dropbox_state.h"
 #include "include/features/storage/eeprom_storage.h"
+#include "include/features/storage/service_settings.h"
+#include "include/features/service/service_mode.h"
 #include "include/features/display/lcd_driver.h"
 #include "include/features/indicators/led_handling.h"
 #include "include/features/sensors/sensor_handling.h"
@@ -475,6 +477,11 @@ bool loom_running_live(void)
 	return machine_state == ST_RUN && !design_machine_idle();
 }
 
+bool loom_idle(void)
+{
+	return design_machine_idle();
+}
+
 static uint32_t designNoticeUntilMs = 0;
 
 static void lcd_center_line(uint8_t row, const char *text)
@@ -639,6 +646,10 @@ void run_menu()
 #if DROPBOX_LCD_16X2
 		/* The 16x2 variant owns the popup, scrolling and selection. */
 		const int choice = lcd_menu_select();
+		if (choice == LCD_MENU_SERVICE) {
+			service_mode();
+			continue;
+		}
 		if (choice < 0)
 			return;
 		char k = (char)('1' + choice);
@@ -656,6 +667,11 @@ void run_menu()
 		}
 
 		char k = keypad_get_key();
+		if (service_chord_feed(k)) {
+			service_mode();
+			dirty = true;
+			continue;
+		}
 #endif
 		if (k == '*')
 			return;
@@ -956,16 +972,18 @@ const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	// 	Serial.println("[FILESYSTEM] Storage unavailable");
 
 	bool design_loaded = false;
-#if DROPBOX_FEATURE_DESIGN_STORAGE
-	if (!board_storage_init(design_storage_bytes)) {
+	if (!board_storage_init(service_settings_addr() +
+				service_settings_bytes)) {
 		Serial.println(
 		    "[FLASH] EEPROM emulation initialization failed; using default design");
 	} else {
-		design_loaded = design_load_flash();
-	}
-#else
-	design_loaded = design_load_flash();
+		service_settings_load();
+#if DROPBOX_FEATURE_DESIGN_STORAGE
+		if (service_settings_design_source() !=
+		    DESIGN_SOURCE_FACTORY)
+			design_loaded = design_load_flash();
 #endif
+	}
 	if (!design_loaded) {
 		design_load_default();
 	Serial.println("[FLASH] Using built-in default design");

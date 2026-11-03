@@ -122,6 +122,9 @@ static void lcd_set_cursor(uint8_t col, uint8_t row)
 /* 5x8 check-mark pattern; written to CGRAM slot 1 in lcd_init(). */
 static const uint8_t lcd_glyph_tick[8] = {
     0x00, 0x01, 0x03, 0x16, 0x1C, 0x08, 0x00, 0x00};
+/* 5x8 cross pattern; written to CGRAM slot 2 in lcd_init(). */
+static const uint8_t lcd_glyph_cross[8] = {
+    0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x00, 0x00};
 
 void i2c_scan(void)
 {
@@ -183,6 +186,11 @@ void lcd_init(void)
     lcd_command(0x40 | (1u << 3));
     for (uint8_t i = 0; i < 8; i++)
         lcd_send(lcd_glyph_tick[i], true);
+
+    /* Cross glyph into CGRAM slot 2; '\x02' then renders a cross. */
+    lcd_command(0x40 | (2u << 3));
+    for (uint8_t i = 0; i < 8; i++)
+        lcd_send(lcd_glyph_cross[i], true);
 
     lcd_clear();        // Clear display
 

@@ -1,4 +1,5 @@
 #include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/features/storage/service_settings.h"
 #include "../../../include/platform_api.h"
 
 #include <stddef.h>
@@ -87,6 +88,8 @@ bool design_save_flash(void)
 		platform_log_line("[FLASH] Save failed");
 		return false;
 	}
+	/* A newly stored design is the one the machine must boot with. */
+	service_settings_set_design_source(DESIGN_SOURCE_USER);
 	platform_log("[FLASH] Design saved (%d blocks, %d picks)\n", spec_count,
 		     design_total_picks());
 	return true;

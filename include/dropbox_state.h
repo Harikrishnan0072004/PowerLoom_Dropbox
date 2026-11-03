@@ -66,6 +66,8 @@ extern uint32_t last_degree_ms;
 extern MachineState machine_state;
 /** True while picks are advancing (state RUN and not idle). */
 bool loom_running_live(void);
+/** True when no pick has advanced for the idle timeout. */
+bool loom_idle(void);
 
 /** Return the human-readable name for a box number. */
 const char *box_label(int box);
