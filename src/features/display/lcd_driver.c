@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #if DROPBOX_FEATURE_LCD
+#if !DROPBOX_LCD_16X2
 static uint8_t lcd_backlight = LCD_BIT_BL;
 static void lcd_i2c_write(uint8_t data)
 {
@@ -118,6 +119,10 @@ static void lcd_set_cursor(uint8_t col, uint8_t row)
 	lcd_command((uint8_t)(0x80 | (col + row_offsets[row])));
 }
 
+/* 5x8 check-mark pattern; written to CGRAM slot 1 in lcd_init(). */
+static const uint8_t lcd_glyph_tick[8] = {
+    0x00, 0x01, 0x03, 0x16, 0x1C, 0x08, 0x00, 0x00};
+
 void i2c_scan(void)
 {
 	platform_log_line("[I2C] scanning...");
@@ -173,6 +178,12 @@ void lcd_init(void)
     lcd_command(0x28);  // 4-bit, 2-line, 5x8 font
     lcd_command(0x0C);  // Display ON, cursor OFF
     lcd_command(0x06);  // Entry mode
+
+    /* Check-mark glyph into CGRAM slot 1; '\x01' then renders a tick. */
+    lcd_command(0x40 | (1u << 3));
+    for (uint8_t i = 0; i < 8; i++)
+        lcd_send(lcd_glyph_tick[i], true);
+
     lcd_clear();        // Clear display
 
     platform_log_line("[LCD] Initialization completed");
@@ -248,4 +259,5 @@ void lcd_show_jam(void)
 	lcd_print_line(2, line);
 	lcd_print_line(3, "Clear SEN_1 input");
 }
+#endif /* !DROPBOX_LCD_16X2 */
 #endif

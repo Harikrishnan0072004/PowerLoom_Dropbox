@@ -104,13 +104,16 @@ bool board_init_gpio(void)
 	return true;
 }
 
-/* Hold the RS485 TTL side low so the module's idle LED stays dark. */
+/* Hold the RS485 TTL side low so the module's idle LED stays dark.
+ * Skipped on the 16x2 build: pins 16/17 belong to the parallel LCD. */
 void board_rs485_idle(void)
 {
+#if !DROPBOX_LCD_16X2
 #if defined(RS485_TX_PIN) && defined(RS485_RX_PIN)
 	pinMode(RS485_TX_PIN, OUTPUT);
 	digitalWrite(RS485_TX_PIN, LOW);
 	pinMode(RS485_RX_PIN, INPUT);
+#endif
 #endif
 }
 

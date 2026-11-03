@@ -76,6 +76,7 @@ class App:
         self.preset_var = tk.StringVar(value="basic")
         self.baud_var = tk.StringVar(value="230400")
         self.host_mode_var = tk.BooleanVar(value=True)
+        self.lcd16x2_var = tk.BooleanVar(value=False)
 
         self.enabled = {b: tk.BooleanVar(value=True) for b in BOARDS}
         self.model = {b: tk.StringVar(value=list(BOARD_CONFIGS[b])[0]) for b in BOARDS}
@@ -143,6 +144,8 @@ class App:
                           state="readonly", width=10)
         pc.pack(side="left", padx=6)
         pc.bind("<<ComboboxSelected>>", lambda e: self.apply_preset())
+        ttk.Checkbutton(top_row, text="16x2 LCD (parallel)",
+                        variable=self.lcd16x2_var).pack(side="left", padx=(20, 0))
 
         grid = ttk.Frame(ff)
         grid.pack(fill="x", padx=6, pady=4)
@@ -199,6 +202,11 @@ class App:
 
     def macro_str(self):
         flags = ["-DLV_CONF_INCLUDE_SIMPLE"]
+        # Ticking "16x2 LCD (parallel)" selects the JHD 16x2A build; its pins
+        # share BCD/heartbeat and the I2C run-state EEPROM, so untick those.
+        # DESIGN_STORAGE stays usable (designs live in internal flash).
+        if self.lcd16x2_var.get():
+            flags.append("-DDROPBOX_LCD_16X2=1")
         for f, v in self.feature_vars.items():
             flags.append(f"-D{f}={1 if v.get() else 0}")
         return " ".join(flags)

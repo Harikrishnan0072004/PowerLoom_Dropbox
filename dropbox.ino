@@ -496,7 +496,7 @@ static void lcd_center_line(uint8_t row, const char *text)
 static void design_show_notice(bool saved)
 {
 	lcd_center_line(0, "");
-	lcd_center_line(1, saved ? "DESIGN SAVED" : "DESIGN APPLIED");
+	lcd_center_line(1, saved ? "\x01 DESIGN SAVED" : "DESIGN APPLIED");
 	lcd_center_line(2, saved ? "Stored in flash" : "RAM only - no flash");
 	lcd_center_line(3, "");
 	designNoticeUntilMs = millis() + 2000;
@@ -631,9 +631,18 @@ uint32_t design_update_age_ms(void)
 /** Handle the operator menu for reviewing or replacing the active design. */
 void run_menu()
 {
+	/* Only the 4-line menu redraws on demand; the 16x2 popup is drawn
+	 * by lcd_menu_select() each time it is entered. */
 	bool dirty = true;
 
 	while (true) {
+#if DROPBOX_LCD_16X2
+		/* The 16x2 variant owns the popup, scrolling and selection. */
+		const int choice = lcd_menu_select();
+		if (choice < 0)
+			return;
+		char k = (char)('1' + choice);
+#else
 		if (dirty) {
 			lcd_print_line(0, "-- MENU --");
 			lcd_print_line(1, "1 Current design");
@@ -647,6 +656,7 @@ void run_menu()
 		}
 
 		char k = keypad_get_key();
+#endif
 		if (k == '*')
 			return;
 
@@ -887,11 +897,11 @@ void setup()
 	bcd_init();
 	lcd_init();
 #if DROPBOX_FEATURE_LCD
-	lcd_center_line(1, DROPBOX_BOOTUP_BANNER);
+	lcd_center_line(LCD_ROW_BANNER, DROPBOX_BOOTUP_BANNER);
 	char version_line[24];
 	snprintf(version_line, sizeof(version_line), "Dropbox %s",
 		 DROPBOX_FIRMWARE_VERSION);
-	lcd_center_line(2, version_line);
+	lcd_center_line(LCD_ROW_VERSION, version_line);
 	delay(2000);
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM

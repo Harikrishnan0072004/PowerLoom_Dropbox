@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../dropbox_state.h"
+#include "lcd_layout.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,6 +22,11 @@ void lcd_print_line(uint8_t row, const char *str);
 void lcd_show_status(int pattern_index, bool running);
 /** Render the stopped-machine jam screen on the LCD. */
 void lcd_show_jam(void);
+#if DROPBOX_LCD_16X2
+/** Run the 2-line scrolling popup menu and return the chosen 0-based
+ *  index, or -1 when the operator presses * (back). */
+int lcd_menu_select(void);
+#endif
 
 void lcd_clear(void);
 #else
@@ -36,6 +42,10 @@ inline void lcd_print_line(uint8_t, const char *) {}
 inline void lcd_show_status(int, bool) {}
 /** Ignore jam rendering when LCD support is disabled. */
 inline void lcd_show_jam(void) {}
+#if DROPBOX_LCD_16X2
+/** Report "back" immediately when LCD support is disabled. */
+inline int lcd_menu_select(void) { return -1; }
+#endif
 #endif
 
 #ifdef __cplusplus
