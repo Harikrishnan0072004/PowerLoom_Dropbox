@@ -1,0 +1,64 @@
+COIL / BOX-CHANGE LOGIC - working notes
+=======================================
+
+SIGNALS
+-------
+ENCODER sensor: NPN NO + pull-up. No metal = HIGH, metal = LOW.
+  HIGH -> LOW  : one pick completed (pick index +1, display update)
+  LOW  -> HIGH : coil release (end of the pulse window)
+
+REFERENCE MOVE TABLE (docs/test1.ino, coil_apply_transition)
+------------------------------------------------------------
+The move is symmetric (from->to or to->from same pulse):
+
+  move 1<->2 : A on,  B off
+  move 2<->3 : A on,  B on
+  move 3<->4 : A off, B on
+  any other  : no pulse (undefined jump)
+
+IMPLEMENTATION
+--------------
+box_set = last box applied to the coils.
+  - seeded at boot from shuttle_pattern[current_pick_index] (no pulse)
+  - changed only when a coil move is applied
+
+At HIGH->LOW only, after the pick index advances:
+
+    int wanted = shuttle_pattern[current_pick_index];
+    if (wanted != box_set) {
+        coil_release_active();                 // both off first, as in test1
+        coil_apply_transition(box_set, wanted); // pair table above
+        box_set = wanted;
+    }
+
+At LOW->HIGH: coil_release_active(), box_set unchanged.
+
+SERIAL LOG (one line per event, nothing per pick)
+--------------------------------------------------
+boot        : [BOOT] pick n/m  BOX x
+box move    : [BOX] coil 3 -> 2  A          (A / B / A+B / no pulse)
+edge up     : low to High  (metal out -> release)
+              then [COIL] released A+B   (only if one was on)
+edge down   : High to low  (metal in -> pick)
+jog / goto  : [JOG FWD ] / [JOG BACK] ... , goto 1 line -- no coil action
+
+NO coil action in jog / boot / menu / jam / web design paths.  Those only
+change the pick index and the display; the next HIGH->LOW compares and
+moves the lift if the box differs.
+
+LIMITS
+------
+- 2+ step jumps (1->3, 4->2, ...) produce no pulse, as in the reference.
+  Keep neighbouring blocks one step apart, or insert an intermediate
+  block, otherwise the lift stays where it was while the display moves.
+- Nothing here moves the lift down except the 1<->2 / 2<->3 / 3<->4
+  pulses; a release alone is assumed to leave the lift where it is.
+
+TEST PLAN - one by one
+----------------------
+1. Run mid-block: no [BOX] lines, coils behave as before.
+2. Box change 1->2: [BOX] coil 1 -> 2, pulse A.
+3. Box change 2->3: A+B.  3->4: B.  4->3: B.
+4. Jog while stopped to another box, restart: [BOX] <old> -> <new> on the
+   first HIGH->LOW, coil pulses for that pair.
+5. 1->3 jump: no pulse (expected, reference behaviour).
