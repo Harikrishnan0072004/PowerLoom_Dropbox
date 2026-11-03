@@ -470,6 +470,33 @@ static bool design_machine_idle()
 	       (uint32_t)(millis() - designLastPickChangeMs) >= DESIGN_IDLE_MS;
 }
 
+static uint32_t designNoticeUntilMs = 0;
+
+static void lcd_center_line(uint8_t row, const char *text)
+{
+	const int len = strlen(text);
+	int pad = (LCD_COLS - len) / 2;
+	if (pad < 0)
+		pad = 0;
+	char line[LCD_COLS + 1];
+	memset(line, ' ', LCD_COLS);
+	line[LCD_COLS] = '\0';
+	if (len > LCD_COLS - pad)
+		memcpy(line + pad, text, (size_t)(LCD_COLS - pad));
+	else
+		memcpy(line + pad, text, (size_t)len);
+	lcd_print_line(row, line);
+}
+
+static void design_show_notice(bool saved)
+{
+	lcd_center_line(0, "");
+	lcd_center_line(1, saved ? "DESIGN SAVED" : "DESIGN APPLIED");
+	lcd_center_line(2, saved ? "Stored in flash" : "RAM only - no flash");
+	lcd_center_line(3, "");
+	designNoticeUntilMs = millis() + 2000;
+}
+
 DesignRequestResult design_request_update(const PatternBlock *blocks, int count)
 {
 	if (!blocks || count < 1 || count > MAX_BLOCKS)
@@ -562,6 +589,12 @@ void design_service_pending(void)
 	Serial.printf(
 	    "[DESIGN] web update applied: %d blocks, %d picks, flash %s\n",
 	    spec_count, total_picks, saved ? "ok" : "FAILED");
+	design_show_notice(saved);
+}
+
+bool design_update_pending(void)
+{
+	return designPending;
 }
 
 int design_snapshot(PatternBlock *out, int max)
@@ -1000,6 +1033,12 @@ void loop()
 	}
 	design_track_idle();
 	design_service_pending();
+	if (designNoticeUntilMs &&
+	    (int32_t)(millis() - designNoticeUntilMs) >= 0) {
+		designNoticeUntilMs = 0;
+		if (machine_state != ST_JAM)
+			update_outputs(current_pick_index);
+	}
 	switch (machine_state) {
 	case ST_RUN:
 		hb_pattern(40, 960);

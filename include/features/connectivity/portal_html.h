@@ -294,7 +294,6 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   var joinSsid = "";
   var busy = false;
   var statusInflight = false;
-  var designQueuedAt = 0;
 
   function setConn(ok) {
     var el = $("conn");
@@ -428,9 +427,12 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   function designStatus(r) {
     var last = r.last || {};
     var age = Math.round((last.age_ms || 0) / 1000);
-    if (last.state === "ok") return "Last save: applied " + age + " s ago.";
+    if (r.pending === true)
+      return "In RAM \u2014 waiting for the machine loop to save it.";
+    if (last.state === "ok")
+      return "New design stored in flash (" + age + " s ago).";
     if (last.state === "flash_failed")
-      return "Last save: FLASH SAVE FAILED " + age + " s ago.";
+      return "Applied in RAM but NOT stored in flash (" + age + " s ago).";
     if (last.state === "dropped")
       return "Last save: dropped because the machine was moving.";
     return "";
@@ -450,19 +452,9 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
         (typeof r.total === "number" ? r.total : "\u2014") + " picks / " +
         (typeof r.count === "number" ? r.count : "\u2014") + " blocks";
       var state = designStatus(r);
-      var awaiting = false;
-      if (state) {
-        designQueuedAt = 0;
-      } else if (designQueuedAt) {
-        if (Date.now() - designQueuedAt < 10000) {
-          awaiting = true;
-          state = "Queued \u2014 not applied yet; the machine loop has not run it.";
-          setTimeout(loadDesign, 1000);
-        } else {
-          state = "Save was not applied \u2014 the machine loop did not run it.";
-          designQueuedAt = 0;
-        }
-      }
+      var awaiting = r.pending === true;
+      if (awaiting)
+        setTimeout(loadDesign, 500);
       if (!awaiting) {
         $("designtext").value = designBlocks.map(function (b) {
           return b.box + "," + b.picks;
@@ -486,7 +478,6 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       })
       .then(function (res) {
         if (res.ok) {
-          designQueuedAt = Date.now();
           $("dstate").textContent =
             "Queued \u2014 waiting for the machine loop\u2026";
           setTimeout(loadDesign, 700);

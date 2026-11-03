@@ -105,6 +105,8 @@ int design_snapshot(PatternBlock *out, int max);
 DesignUpdateState design_update_state(void);
 /** Milliseconds since that outcome. */
 uint32_t design_update_age_ms(void);
+/** True while a web design request is queued and not yet applied. */
+bool design_update_pending(void);
 /** Handle the operator menu for reviewing or replacing the design. */
 void run_menu(void);
 /** Refresh the displays for the selected pattern entry. */

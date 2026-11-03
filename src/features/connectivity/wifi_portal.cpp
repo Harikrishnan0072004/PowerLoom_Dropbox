@@ -353,6 +353,8 @@ static void handle_design_get()
 		"\",\"age_ms\":" +
 		String(state == DESIGN_UPDATE_NONE ? 0 : design_update_age_ms()) +
 		"},";
+	json += "\"pending\":" +
+		String(design_update_pending() ? "true" : "false") + ",";
 	json += "\"blocks\":[";
 	for (int i = 0; i < count; i++) {
 		if (i)
