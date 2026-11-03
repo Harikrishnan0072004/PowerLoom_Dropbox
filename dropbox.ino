@@ -470,6 +470,11 @@ static bool design_machine_idle()
 	       (uint32_t)(millis() - designLastPickChangeMs) >= DESIGN_IDLE_MS;
 }
 
+bool loom_running_live(void)
+{
+	return machine_state == ST_RUN && !design_machine_idle();
+}
+
 static uint32_t designNoticeUntilMs = 0;
 
 static void lcd_center_line(uint8_t row, const char *text)
@@ -733,7 +738,8 @@ void update_outputs(int pattern_index)
     Serial.println("[LCD DEBUG] Calling lcd_show_status()");
 #endif
 
-    lcd_show_status(pattern_index);
+    lcd_show_status(pattern_index,
+		    machine_state == ST_RUN && !design_machine_idle());
 
 #if DROPBOX_FEATURE_LCD_VERBOSE_LOG
     Serial.println("[LCD DEBUG] lcd_show_status() completed");
@@ -881,7 +887,11 @@ void setup()
 	bcd_init();
 	lcd_init();
 #if DROPBOX_FEATURE_LCD
-	lcd_print_line(1, DROPBOX_BOOTUP_BANNER);
+	lcd_center_line(1, DROPBOX_BOOTUP_BANNER);
+	char version_line[24];
+	snprintf(version_line, sizeof(version_line), "Dropbox %s",
+		 DROPBOX_FIRMWARE_VERSION);
+	lcd_center_line(2, version_line);
 	delay(2000);
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
@@ -1168,6 +1178,17 @@ void loop()
 	}
 	default:
 		Serial.printf("Invalid case :%d", machine_state);
+	}
+
+	/* Redraw the status screen when the loom transitions between
+	 * running and idle, since no pick change will trigger it. */
+	static bool lcd_shown_running = true;
+	const bool loom_running =
+	    machine_state == ST_RUN && !design_machine_idle();
+	if (loom_running != lcd_shown_running) {
+		lcd_shown_running = loom_running;
+		if (machine_state == ST_RUN)
+			update_outputs(current_pick_index);
 	}
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM

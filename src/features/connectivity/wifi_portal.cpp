@@ -287,7 +287,7 @@ static void handle_running()
 	json += "\"valid\":true,";
 	json += "\"link\":true,";
 	json += "\"usb\":false,";
-	json += "\"running\":" + String(machine_state == ST_RUN ? "true" : "false") + ",";
+	json += "\"running\":" + String(loom_running_live() ? "true" : "false") + ",";
 	json += "\"jam\":" + String(machine_state == ST_JAM ? "true" : "false") + ",";
 	json += "\"busy\":0,";
 	json += "\"test_mode\":0,";

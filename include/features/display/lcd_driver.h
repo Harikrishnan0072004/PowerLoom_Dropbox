@@ -15,8 +15,10 @@ void lcd_init(void);
 void lcd_backlight_set(bool on);
 /** Replace one LCD row with text padded to the full display width. */
 void lcd_print_line(uint8_t row, const char *str);
-/** Render current pick, set, and next-box information on the LCD. */
-void lcd_show_status(int pattern_index);
+/** Render current pick, set, and next-box information on the LCD.
+ *  running is true when picks are advancing; the top-right indicator
+ *  shows R* while running and S* while the loom is stopped. */
+void lcd_show_status(int pattern_index, bool running);
 /** Render the stopped-machine jam screen on the LCD. */
 void lcd_show_jam(void);
 
@@ -31,7 +33,7 @@ inline void lcd_backlight_set(bool) {}
 /** Ignore LCD text when LCD support is disabled. */
 inline void lcd_print_line(uint8_t, const char *) {}
 /** Ignore status rendering when LCD support is disabled. */
-inline void lcd_show_status(int) {}
+inline void lcd_show_status(int, bool) {}
 /** Ignore jam rendering when LCD support is disabled. */
 inline void lcd_show_jam(void) {}
 #endif

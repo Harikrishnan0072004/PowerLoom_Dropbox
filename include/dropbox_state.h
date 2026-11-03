@@ -64,6 +64,8 @@ extern bool pick_incremented_flag;
 extern uint32_t ms_per_degree;
 extern uint32_t last_degree_ms;
 extern MachineState machine_state;
+/** True while picks are advancing (state RUN and not idle). */
+bool loom_running_live(void);
 
 /** Return the human-readable name for a box number. */
 const char *box_label(int box);

@@ -416,6 +416,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
     <div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="ttl">TilT Loom <span>Drop Box</span></div>
     <div class="tright">
+      <div id="rstar" class="pill">&mdash;</div>
       <div id="conn" class="pill off">OFFLINE</div>
       <div class="seg" role="group" aria-label="Appearance">
         <button id="thLight" type="button" aria-pressed="true">Light</button>
@@ -427,8 +428,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
   <section class="page" id="page-running">
     <div class="phead">
       <div>
-        <h2>Running</h2>
-        <p class="sub">Live machine status</p>
+        <h2>Running screen</h2>
       </div>
     </div>
 
@@ -440,7 +440,6 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
       <div class="inset-top">
         <span class="ilabel">Box</span>
         <span id="lcdbox" class="ibox">—</span>
-        <span id="rstar" class="pill">R*</span>
       </div>
       <div class="irow"><span>Set</span><b id="lcdset">— / —</b></div>
       <div class="meter" aria-hidden="true"><i id="setbar"></i></div>
@@ -637,7 +636,8 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
       var jam = r.jam === true;
       $("state").className = "state " + (jam ? "jam" : running ? "run" : "stop");
       $("stext").textContent = jam ? "JAM" : running ? "RUNNING" : "STOPPED";
-      $("rstar").className = jam ? "pill off" : running ? "pill on" : "pill";
+      $("rstar").className = "pill " + (jam ? "off" : running ? "on" : "");
+      $("rstar").textContent = running ? "R*" : "S*";
       var col = (r.col && r.col[0]) || {};
       $("lcdbox").textContent = plain(r.box);
       $("lcdset").textContent = num3(r.set_pos) + " / " + num3(r.set_len);

@@ -200,7 +200,7 @@ void lcd_print_line(uint8_t row, const char *text)
 }
 
 
-void lcd_show_status(int pattern_index)
+void lcd_show_status(int pattern_index, bool running)
 {
     // Check that the requested pick index is valid
     if (pattern_index < 0 || pattern_index >= total_picks) {
@@ -214,7 +214,8 @@ void lcd_show_status(int pattern_index)
 
     char box_str[LCD_COLS + 1];
     snprintf(box_str, sizeof(box_str), "BOX %d", box);
-    snprintf(line, sizeof(line), "%-18.18sR*", box_str);
+    snprintf(line, sizeof(line), "%-18.18s%s", box_str,
+             running ? "R*" : "S*");
     lcd_print_line(0, line);
 
     snprintf(line, sizeof(line), "SET  %3d/%-3d",
