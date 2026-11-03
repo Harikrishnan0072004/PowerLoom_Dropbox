@@ -363,9 +363,26 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
 .bar i { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); transition: width .15s linear; }
 
 .note { margin: 10px 0 0; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+#dstate { font-size: 1.05rem; font-weight: 600; line-height: 1.45; }
 .note.warn { color: var(--warn); }
-.note.err { color: var(--err); }
 .note.ok { color: var(--ok); }
+.note.ok::before {
+  content: "\2714";
+  display: inline-block;
+  margin-right: 7px;
+  font-size: 1.15rem;
+  line-height: 1;
+  vertical-align: -.1em;
+}
+.note.err { color: var(--err); }
+.note.err::before {
+  content: "\2716";
+  display: inline-block;
+  margin-right: 7px;
+  font-size: 1.15rem;
+  line-height: 1;
+  vertical-align: -.1em;
+}
 
 .nets { display: grid; gap: 8px; margin-top: 12px; }
 .net {
@@ -714,26 +731,33 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
         return r.json().then(function (j) { return { ok: r.ok, j: j }; });
       })
       .then(function (res) {
-        $("dstate").textContent = res.ok ? "Box colours saved." :
-          "Colour save failed: " + (res.j.error || "unknown error");
+        setDstate(res.ok ? "Box colours saved." :
+          "Colour save failed: " + (res.j.error || "unknown error"),
+          res.ok ? "ok" : "err");
       })
       .catch(function () {
-        $("dstate").textContent = "Offline \u2014 box colours not saved.";
+        setDstate("Offline \u2014 box colours not saved.", "err");
       });
+  }
+
+  function setDstate(text, kind) {
+    var el = $("dstate");
+    el.className = "note" + (kind ? " " + kind : "");
+    el.textContent = text;
   }
 
   function designStatus(r) {
     var last = r.last || {};
     var age = Math.round((last.age_ms || 0) / 1000);
     if (r.pending === true)
-      return "In RAM \u2014 waiting for the machine loop to save it.";
+      return ["In RAM \u2014 waiting for the machine loop to save it."];
     if (last.state === "ok")
-      return "New design stored in flash (" + age + " s ago).";
+      return ["New design stored in flash (" + age + " s ago).", "ok"];
     if (last.state === "flash_failed")
-      return "Applied in RAM but NOT stored in flash (" + age + " s ago).";
+      return ["Applied in RAM but NOT stored in flash (" + age + " s ago).", "err"];
     if (last.state === "dropped")
-      return "Last save: dropped because the machine was moving.";
-    return "";
+      return ["Last save: dropped because the machine was moving.", "warn"];
+    return [""];
   }
 
   function loadDesign() {
@@ -761,7 +785,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
           return b.box + "," + b.picks;
         }).join("\n");
       }
-      $("dstate").textContent = designStatus(r);
+      setDstate.apply(null, designStatus(r));
     }).catch(function () {
       setConn(false);
     });
@@ -779,16 +803,14 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
       })
       .then(function (res) {
         if (res.ok) {
-          $("dstate").textContent =
-            "Queued \u2014 waiting for the machine loop\u2026";
+          setDstate("Queued \u2014 waiting for the machine loop\u2026");
           setTimeout(loadDesign, 700);
         } else {
-          $("dstate").textContent =
-            "Rejected: " + (res.j.error || "unknown error");
+          setDstate("Rejected: " + (res.j.error || "unknown error"), "err");
         }
       })
       .catch(function () {
-        $("dstate").textContent = "Offline \u2014 design not saved.";
+        setDstate("Offline \u2014 design not saved.", "err");
       })
       .then(function () {
         btn.disabled = false;
