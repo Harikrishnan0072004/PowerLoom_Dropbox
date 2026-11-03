@@ -1,7 +1,9 @@
 // The web page served by wifi_portal.cpp at "/".
 // Scope: machine status, firmware update (OTA), Wi-Fi setup. Those are the endpoints this build
 // actually implements: /running, /info, /scan, /save, /update. /menu, /command, /link and /logs are
-// stubs in this firmware, so the page does not offer File Manager, controls or the link monitor.
+// stubs in this firmware, so the Log page is a placeholder and there is no File Manager or controls.
+// One document, one <section> per screen: Running, Menu, Current design, New design, Firmware,
+// Wi-Fi and Log. Only one section is visible at a time and data-go buttons switch between them.
 // Network names come from outside, so they are always written with textContent (never innerHTML):
 // an SSID like <img onerror=...> must show as text, not run as code.
 // Everything (CSS, JS) is inside this page: a phone on the drop box's own access point has no internet.
@@ -12,230 +14,493 @@ static const char PORTAL_HTML[] = R"rawliteral(<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0f1115">
+<meta name="theme-color" content="#f2f2f7">
 <title>TilT Loom Drop Box</title>
 <style>
 :root {
-  --bg: #0f1115;
-  --card: #171a21;
-  --line: #262b36;
-  --text: #e6e8ee;
-  --muted: #8b93a5;
-  --ok: #2fa36b;
-  --warn: #d08a2c;
-  --err: #c94f4f;
-  --accent: #3d7bd6;
+  --bg: #f2f2f7;
+  --win: #ffffff;
+  --tbar: rgba(246,246,248,.92);
+  --text: #1d1d1f;
+  --muted: #6e6e73;
+  --line: rgba(0,0,0,.11);
+  --hair: rgba(0,0,0,.07);
+  --field: #ffffff;
+  --inset: #f5f5f9;
+  --inner: rgba(120,120,128,.16);
+  --accent: #007aff;
+  --ok: #1f8a3b;
+  --ok-dot: #34c759;
+  --warn: #a05a00;
+  --err: #d70015;
+  --err-dot: #ff3b30;
+  --fill: rgba(120,120,128,.14);
+  --shadow: 0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.07);
+}
+body[data-theme="dark"] {
+  --bg: #000000;
+  --win: #1c1c1e;
+  --tbar: rgba(28,28,30,.92);
+  --text: #f5f5f7;
+  --muted: #a1a1a6;
+  --line: rgba(255,255,255,.13);
+  --hair: rgba(255,255,255,.08);
+  --field: #2c2c2e;
+  --inset: #2c2c2e;
+  --inner: rgba(255,255,255,.14);
+  --accent: #0a84ff;
+  --ok: #30d158;
+  --ok-dot: #30d158;
+  --warn: #ff9f0a;
+  --err: #ff453a;
+  --err-dot: #ff453a;
+  --fill: rgba(120,120,128,.24);
 }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; }
 body {
+  min-height: 100vh;
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px;
-  max-width: 640px;
-  margin: 0 auto;
-}
-header h1 { margin: 0; font-size: 1.15rem; font-weight: 650; letter-spacing: .2px; }
-header h1 span { color: var(--muted); font-weight: 500; }
-.pill {
-  font-size: .75rem;
-  font-weight: 700;
-  letter-spacing: .08em;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  color: var(--muted);
-  white-space: nowrap;
-}
-.pill.on { color: #d8f5e5; background: rgba(47,163,107,.16); border-color: rgba(47,163,107,.5); }
-.pill.off { color: #f6d6d6; background: rgba(201,79,79,.14); border-color: rgba(201,79,79,.45); }
-main { max-width: 640px; margin: 0 auto; padding: 0 16px 24px; display: grid; gap: 14px; }
-.card {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 16px;
-}
-.card h2 {
-  margin: 0 0 12px;
-  font-size: .8rem;
-  text-transform: uppercase;
-  letter-spacing: .1em;
-  color: var(--muted);
-}
-.state-row { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
-.state {
-  font-size: 1.7rem;
-  font-weight: 750;
-  letter-spacing: .02em;
-  line-height: 1.1;
-  min-width: 150px;
-}
-.state.run { color: var(--ok); }
-.state.stop { color: var(--muted); }
-.lcd {
-  background: #0b0e13;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  font: 600 .95rem/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
-  letter-spacing: .06em;
-  font-variant-numeric: tabular-nums;
-  white-space: pre;
-  overflow-x: auto;
-}
-.lcd-row { display: flex; justify-content: space-between; gap: 12px; }
-.kv { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line); }
-.kv:first-of-type { border-top: 0; }
-.kv span { color: var(--muted); }
-.kv b { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
-.grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
-.grid2 div {
-  background: #12151c;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px;
+.win { max-width: 680px; min-height: 100vh; margin: 0 auto; background: var(--win); }
+
+/* Title bar */
+.tbar {
   display: grid;
-  gap: 4px;
-  text-align: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--tbar);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  border-bottom: 1px solid var(--line);
 }
-.grid2 span { color: var(--muted); font-size: .75rem; }
-.grid2 b { font-size: 1rem; font-variant-numeric: tabular-nums; }
-button {
-  font: inherit;
+.tl { display: flex; gap: 6px; }
+.tl i { display: block; width: 11px; height: 11px; border-radius: 50%; }
+.tl i:nth-child(1) { background: #ff5f57; }
+.tl i:nth-child(2) { background: #febc2e; }
+.tl i:nth-child(3) { background: #28c840; }
+.ttl {
+  font-size: .9rem;
   font-weight: 600;
-  color: var(--text);
-  background: #1e2430;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  min-height: 46px;
-  padding: 10px 14px;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ttl span { color: var(--muted); font-weight: 400; }
+.tright { display: flex; align-items: center; gap: 8px; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--muted);
+  font-size: .66rem;
+  font-weight: 700;
+  letter-spacing: .07em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+.pill.on { color: var(--ok); background: rgba(52,199,89,.15); }
+.pill.off { color: var(--err); background: rgba(255,59,48,.14); }
+
+.seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill); }
+.seg button {
+  min-height: 0;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: .7rem;
+  font-weight: 600;
+  line-height: 1.3;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-button:active { background: #273040; }
-button:disabled { opacity: .5; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.primary:active { background: #356cbd; }
-input[type="password"], input[type="file"] {
-  width: 100%;
+.seg button[aria-pressed="true"] { background: var(--win); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #48484a; }
+
+/* Pages */
+.hidden { display: none !important; }
+.page { padding: 18px 16px 28px; }
+.phead { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; min-height: 30px; }
+.phead > div { min-width: 0; }
+.phead h2 { margin: 0; font-size: 1.32rem; font-weight: 700; letter-spacing: -.02em; }
+.phead .sub { margin: 3px 0 0; color: var(--muted); font-size: .8rem; }
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 9px 4px 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent);
   font: inherit;
+  font-size: .82rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.back::before { content: "\2039"; font-size: 1.15rem; line-height: 1; }
+.back:active { background: var(--fill); }
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  line-height: 1.1;
+}
+.state .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.state.run { color: var(--ok); }
+.state.run .dot { background: var(--ok-dot); box-shadow: 0 0 0 4px rgba(52,199,89,.16); }
+.state.stop { color: var(--muted); }
+.state.jam { color: var(--err); }
+.state.jam .dot { background: var(--err-dot); box-shadow: 0 0 0 4px rgba(255,59,48,.16); }
+
+/* Inset running panel */
+.inset {
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px 4px;
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.04);
+}
+body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+.inset-top { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; }
+.inset-top .ilabel {
+  font-size: .67rem;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ibox {
+  margin-left: auto;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -.01em;
+  font-variant-numeric: tabular-nums;
+}
+.irow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hair);
+}
+.irow span { color: var(--muted); font-size: .8rem; }
+.irow b { font-size: .92rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.meter { height: 3px; margin: 0 0 8px; border-radius: 2px; background: var(--inner); overflow: hidden; }
+.meter i { display: block; width: 0; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s ease; }
+
+/* Info groups */
+.group {
+  margin-top: 14px;
+  padding: 2px 14px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.phead + .group { margin-top: 0; }
+.kv {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--hair);
+}
+.kv:first-child { border-top: 0; }
+.kv span { color: var(--muted); font-size: .85rem; }
+.kv b { font-size: .92rem; font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* Tiles and menu rows */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.tile {
+  display: grid;
+  gap: 3px;
+  min-height: 72px;
+  padding: 13px 14px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--inset);
   color: var(--text);
-  background: #12151c;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.tile b { font-size: .98rem; font-weight: 600; }
+.tile span { font-size: .74rem; color: var(--muted); }
+.tile:active, .row:active, .net:active { background: var(--fill); }
+
+.list { display: grid; gap: 8px; }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 11px 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--inset);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.row b { font-size: .95rem; font-weight: 600; }
+.row .num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: .72rem;
+  font-weight: 700;
+}
+.row .chev { margin-left: auto; color: var(--muted); font-style: normal; font-size: 1.15rem; line-height: 1; }
+
+/* Buttons and fields */
+.btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  min-height: 46px;
-  padding: 10px 12px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: .92rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 1px 1px rgba(0,0,0,.05);
+  -webkit-tap-highlight-color: transparent;
+}
+body[data-theme="dark"] .btn { background: #2c2c2e; }
+.btn.primary { background: var(--accent); border-color: transparent; color: #fff; box-shadow: none; }
+.btn:active { filter: brightness(.93); }
+.btn:disabled { opacity: .5; cursor: default; filter: none; }
+
+input[type="password"], input[type="file"], textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 16px;
+}
+input[type="password"], input[type="file"] {
+  min-height: 44px;
   margin: 10px 0;
+  padding: 10px 12px;
 }
 input[type="file"] { padding: 10px; }
-input::placeholder { color: #5f6779; }
+input::placeholder { color: var(--muted); opacity: .8; }
 textarea {
-  width: 100%;
-  min-height: 130px;
-  font: .9rem/1.6 ui-monospace, "Cascadia Mono", Consolas, monospace;
-  color: var(--text);
-  background: #12151c;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 10px 12px;
+  min-height: 150px;
   margin: 10px 0 0;
-  resize: vertical;
-}
-.design-list {
-  background: #0b0e13;
-  border: 1px solid var(--line);
-  border-radius: 10px;
   padding: 10px 12px;
-  margin-bottom: 12px;
-  font: .85rem/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
+  line-height: 1.55;
+}
+input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,122,255,.45); outline-offset: 1px; }
+
+.design-list {
+  padding: 8px 12px;
+  margin-bottom: 2px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font: .85rem/1.7 ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   overflow-x: auto;
 }
 .design-row { display: flex; align-items: center; gap: 8px; }
 .design-row span { white-space: pre; }
-.chip {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  flex: 0 0 auto;
-}
+.chip { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.14); }
+
 .palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
-.palette label { display: grid; gap: 6px; font-size: .72rem; color: var(--muted); }
+.palette label { display: grid; gap: 6px; font-size: .7rem; font-weight: 600; color: var(--muted); }
 .palette input[type="color"] {
   width: 100%;
-  height: 34px;
-  min-height: 34px;
+  height: 36px;
   padding: 2px;
   margin: 0;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #12151c;
+  background: var(--field);
 }
+
 .stack { display: grid; gap: 10px; margin-top: 12px; }
-.bar { height: 8px; border-radius: 999px; background: #12151c; border: 1px solid var(--line); overflow: hidden; margin-top: 12px; }
-.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
-.note { color: var(--muted); font-size: .85rem; margin: 10px 0 0; }
+.bar { height: 6px; margin-top: 12px; border-radius: 999px; background: var(--inner); overflow: hidden; }
+.bar i { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); transition: width .15s linear; }
+
+.note { margin: 10px 0 0; color: var(--muted); font-size: .8rem; line-height: 1.5; }
 .note.warn { color: var(--warn); }
 .note.err { color: var(--err); }
+.note.ok { color: var(--ok); }
+
 .nets { display: grid; gap: 8px; margin-top: 12px; }
 .net {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
+  min-height: 44px;
+  padding: 11px 13px;
   text-align: left;
-  background: #12151c;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--inset);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.net span { overflow-wrap: anywhere; }
-.net b { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hidden { display: none; }
-footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779; font-size: .8rem; }
+.net span { font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
+.net b { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.empty { padding: 38px 12px; text-align: center; color: var(--muted); font-size: .86rem; }
+.empty b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1rem; font-weight: 600; }
+
+.foot { max-width: 680px; margin: 0 auto; padding: 14px 16px 26px; color: var(--muted); font-size: .72rem; text-align: center; }
+
+@media (min-width: 720px) {
+  body { padding: 24px 16px; }
+  .win {
+    min-height: calc(100vh - 48px);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+}
 @media (max-width: 420px) {
-  .state-row { flex-direction: column; align-items: flex-start; gap: 8px; }
-  .state { min-width: 0; }
-  .palette { grid-template-columns: repeat(2, 1fr); }
+  .ttl span { display: none; }
+  .tbar { gap: 8px; padding: 9px 10px; }
+  .page { padding: 16px 14px 24px; }
+  .phead h2 { font-size: 1.2rem; }
 }
 </style>
 </head>
 <body>
-<header>
-  <h1>TilT Loom <span>Drop Box</span></h1>
-  <div id="conn" class="pill off">OFFLINE</div>
-</header>
+<div class="win">
+  <div class="tbar">
+    <div class="tl" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="ttl">TilT Loom <span>Drop Box</span></div>
+    <div class="tright">
+      <div id="conn" class="pill off">OFFLINE</div>
+      <div class="seg" role="group" aria-label="Appearance">
+        <button id="thLight" type="button" aria-pressed="true">Light</button>
+        <button id="thDark" type="button" aria-pressed="false">Dark</button>
+      </div>
+    </div>
+  </div>
 
-<main>
-  <section class="card" aria-labelledby="status-h">
-    <h2 id="status-h">Machine status</h2>
-    <div class="state-row">
-      <div id="state" class="state stop">—</div>
+  <section class="page" id="page-running">
+    <div class="phead">
+      <div>
+        <h2>Running</h2>
+        <p class="sub">Live machine status</p>
+      </div>
     </div>
-    <div class="lcd" aria-label="Running screen">
-      <div class="lcd-row"><span id="lcdbox">BOX —</span><span>R*</span></div>
-      <div id="lcdset">SET  —/—</div>
-      <div id="lcdpick">PICK —/—</div>
-      <div id="lcdnext">NEXT BOX — : —</div>
+
+    <div id="state" class="state stop">
+      <i class="dot"></i><span id="stext">—</span>
     </div>
-    <div class="grid2">
-      <div><span>Router RSSI</span><b id="rssi">—</b></div>
-      <div><span>Poll</span><b id="poll">—</b></div>
+
+    <div class="inset">
+      <div class="inset-top">
+        <span class="ilabel">Box</span>
+        <span id="lcdbox" class="ibox">—</span>
+        <span id="rstar" class="pill">R*</span>
+      </div>
+      <div class="irow"><span>Set</span><b id="lcdset">— / —</b></div>
+      <div class="meter" aria-hidden="true"><i id="setbar"></i></div>
+      <div class="irow"><span>Pick</span><b id="lcdpick">— / —</b></div>
+      <div class="meter" aria-hidden="true"><i id="pickbar"></i></div>
+      <div class="irow"><span>Next box</span><b id="lcdnext">— : —</b></div>
     </div>
-    <div class="kv"><span>Pattern size</span><b id="size">—</b></div>
+
+    <div class="group">
+      <div class="kv"><span>Pattern size</span><b id="size">—</b></div>
+    </div>
+
+    <div class="tiles">
+      <button class="tile" type="button" data-go="menu">
+        <b>Menu</b><span>Design, firmware, Wi-Fi</span>
+      </button>
+      <button class="tile" type="button" data-go="log">
+        <b>Log</b><span>Event history</span>
+      </button>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="design-h">
-    <h2 id="design-h">Design</h2>
+  <section class="page hidden" id="page-menu">
+    <div class="phead">
+      <button class="back" type="button" data-go="running">Running</button>
+      <h2>Menu</h2>
+    </div>
+    <div class="list">
+      <button class="row" type="button" data-go="current">
+        <span class="num">1</span><b>Current design</b><em class="chev">&#8250;</em>
+      </button>
+      <button class="row" type="button" data-go="new">
+        <span class="num">2</span><b>New design</b><em class="chev">&#8250;</em>
+      </button>
+      <button class="row" type="button" data-go="firmware">
+        <span class="num">3</span><b>Firmware upload</b><em class="chev">&#8250;</em>
+      </button>
+      <button class="row" type="button" data-go="wifi">
+        <span class="num">4</span><b>Wi-Fi</b><em class="chev">&#8250;</em>
+      </button>
+    </div>
+  </section>
+
+  <section class="page hidden" id="page-current">
+    <div class="phead">
+      <button class="back" type="button" data-go="menu">Menu</button>
+      <h2>Current design</h2>
+    </div>
     <div id="designlist" class="design-list">—</div>
-    <div class="kv"><span>Totals</span><b id="dtotal">—</b></div>
+    <div class="group">
+      <div class="kv"><span>Totals</span><b id="dtotal">—</b></div>
+    </div>
+    <p class="note">This is the pattern the machine is running now.</p>
+  </section>
+
+  <section class="page hidden" id="page-new">
+    <div class="phead">
+      <button class="back" type="button" data-go="menu">Menu</button>
+      <h2>New design</h2>
+    </div>
     <div class="palette">
       <label>Box 1<input type="color" id="cbox1" value="#e05252" aria-label="Box 1 colour"></label>
       <label>Box 2<input type="color" id="cbox2" value="#e0a52c" aria-label="Box 2 colour"></label>
@@ -244,47 +509,71 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
     </div>
     <textarea id="designtext" spellcheck="false" autocapitalize="off" aria-label="Design blocks, one box,picks per line"></textarea>
     <div class="stack">
-      <button id="dreload" type="button">Load current</button>
-      <button id="dsave" class="primary" type="button">Save design</button>
+      <button id="dreload" class="btn" type="button">Load current</button>
+      <button id="dsave" class="btn primary" type="button">Save design</button>
     </div>
     <p class="note" id="dstate"></p>
     <p class="note">One block per line: box,picks (box 1–4, max 100 blocks and 512 picks). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
   </section>
 
-  <section class="card" aria-labelledby="fw-h">
-    <h2 id="fw-h">Firmware</h2>
-    <div class="kv"><span>Build</span><b id="build">—</b></div>
-    <div class="kv"><span>Slot</span><b id="slot">—</b></div>
-    <div class="kv"><span>State</span><b id="fwstate">—</b></div>
-    <div class="kv"><span>Free heap</span><b id="heap">—</b></div>
-    <div class="kv"><span>PSRAM</span><b id="psram">—</b></div>
+  <section class="page hidden" id="page-firmware">
+    <div class="phead">
+      <button class="back" type="button" data-go="menu">Menu</button>
+      <h2>Firmware</h2>
+    </div>
+    <div class="group">
+      <div class="kv"><span>Build</span><b id="build">—</b></div>
+      <div class="kv"><span>Slot</span><b id="slot">—</b></div>
+      <div class="kv"><span>State</span><b id="fwstate">—</b></div>
+      <div class="kv"><span>Free heap</span><b id="heap">—</b></div>
+      <div class="kv"><span>PSRAM</span><b id="psram">—</b></div>
+    </div>
     <div class="stack">
       <input type="file" id="fwfile" accept=".bin,application/octet-stream" aria-label="Firmware file">
-      <button id="fwbtn" class="primary" type="button">Upload firmware</button>
+      <button id="fwbtn" class="btn primary" type="button">Upload firmware</button>
     </div>
     <div class="bar" aria-hidden="true"><i id="fwbar"></i></div>
     <p class="note" id="fwnote">Keep the loom stopped and powered during the update. The drop box restarts by itself when the upload is written and verified.</p>
   </section>
 
-  <section class="card" aria-labelledby="wifi-h">
-    <h2 id="wifi-h">Wi-Fi</h2>
-    <div class="kv"><span>Access point</span><b id="apip">http://192.168.4.1</b></div>
-    <div class="kv"><span>Joined network</span><b id="wifi">—</b></div>
-    <div class="kv"><span>Device IP</span><b id="ip">—</b></div>
+  <section class="page hidden" id="page-wifi">
+    <div class="phead">
+      <button class="back" type="button" data-go="menu">Menu</button>
+      <h2>Wi-Fi</h2>
+    </div>
+    <div class="group">
+      <div class="kv"><span>Access point</span><b>http://192.168.4.1</b></div>
+      <div class="kv"><span>Joined network</span><b id="wifi">—</b></div>
+      <div class="kv"><span>Device IP</span><b id="ip">—</b></div>
+      <div class="kv"><span>Router RSSI</span><b id="rssi">—</b></div>
+    </div>
     <div class="stack">
-      <button id="scanbtn" type="button">Scan networks</button>
+      <button id="scanbtn" class="btn" type="button">Scan networks</button>
     </div>
     <div id="nets" class="nets" aria-live="polite"></div>
     <div id="joinbox" class="hidden">
-      <div class="kv" style="margin-top:12px"><span>Network</span><b id="joinnet">—</b></div>
+      <div class="group">
+        <div class="kv"><span>Network</span><b id="joinnet">—</b></div>
+      </div>
       <input id="pw" type="password" placeholder="Password (leave empty if open)" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button id="savebtn" class="primary" type="button">Save and restart</button>
+      <button id="savebtn" class="btn primary" type="button">Save and restart</button>
     </div>
     <p class="note" id="wifinote">Saving makes the drop box restart and join the chosen network. The access point stays available.</p>
   </section>
-</main>
 
-<footer>PowerLoom Drop Box · Wi-Fi setup and firmware update</footer>
+  <section class="page hidden" id="page-log">
+    <div class="phead">
+      <button class="back" type="button" data-go="running">Running</button>
+      <h2>Log</h2>
+    </div>
+    <div class="empty">
+      <b>No events yet</b>
+      Event history will appear here.
+    </div>
+  </section>
+
+  <footer class="foot">PowerLoom Drop Box · Wi-Fi setup and firmware update</footer>
+</div>
 
 <script>
 (function () {
@@ -294,6 +583,8 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   var joinSsid = "";
   var busy = false;
   var statusInflight = false;
+  var designTimer = 0;
+  var PAGES = ["running", "menu", "current", "new", "firmware", "wifi", "log"];
 
   function setConn(ok) {
     var el = $("conn");
@@ -319,12 +610,22 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   }
 
   function num3(value) {
-    if (typeof value !== "number") return "  \u2014";
-    return String(value).padStart(3, " ");
+    if (typeof value !== "number") return "\u2014";
+    return String(value).padStart(3, "0");
   }
 
   function plain(value) {
     return typeof value === "number" ? String(value) : "\u2014";
+  }
+
+  function setMeter(id, value, total) {
+    var pct = 0;
+    if (typeof value === "number" && typeof total === "number" && total > 0) {
+      pct = Math.round((value * 100) / total);
+      if (pct < 0) pct = 0;
+      if (pct > 100) pct = 100;
+    }
+    $(id).style.width = pct + "%";
   }
 
   function pollStatus() {
@@ -334,20 +635,17 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       setConn(true);
       var running = r.running === true;
       var jam = r.jam === true;
-      var st = $("state");
-      st.textContent = jam ? "JAM" : running ? "RUNNING" : "STOPPED";
-      st.className = "state " + (running ? "run" : "stop");
+      $("state").className = "state " + (jam ? "jam" : running ? "run" : "stop");
+      $("stext").textContent = jam ? "JAM" : running ? "RUNNING" : "STOPPED";
+      $("rstar").className = jam ? "pill off" : running ? "pill on" : "pill";
       var col = (r.col && r.col[0]) || {};
-      $("lcdbox").textContent = "BOX " + plain(r.box);
-      $("lcdset").textContent =
-        "SET  " + num3(r.set_pos) + "/" + num3(r.set_len);
-      $("lcdpick").textContent =
-        "PICK " + num3(col.pick) + "/" + num3(col.total);
-      $("lcdnext").textContent =
-        "NEXT BOX " + plain(r.next_box) + " : " + plain(r.next_len);
+      $("lcdbox").textContent = plain(r.box);
+      $("lcdset").textContent = num3(r.set_pos) + " / " + num3(r.set_len);
+      $("lcdpick").textContent = num3(col.pick) + " / " + num3(col.total);
+      $("lcdnext").textContent = plain(r.next_box) + " : " + plain(r.next_len);
+      setMeter("setbar", r.set_pos, r.set_len);
+      setMeter("pickbar", col.pick, col.total);
       $("rssi").textContent = dBm(r.router_rssi);
-      $("poll").textContent =
-        typeof r.poll_ms === "number" ? r.poll_ms + " ms" : "\u2014";
       $("size").textContent =
         (typeof r.nr === "number" ? r.nr : "\u2014") + " rows \u00d7 " +
         (typeof r.nc === "number" ? r.nc : "\u2014") + " cols";
@@ -439,6 +737,10 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
   }
 
   function loadDesign() {
+    if (designTimer) {
+      clearTimeout(designTimer);
+      designTimer = 0;
+    }
     getJSON("/design").then(function (r) {
       setConn(true);
       designBlocks = r.blocks || [];
@@ -451,16 +753,15 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       $("dtotal").textContent =
         (typeof r.total === "number" ? r.total : "\u2014") + " picks / " +
         (typeof r.count === "number" ? r.count : "\u2014") + " blocks";
-      var state = designStatus(r);
       var awaiting = r.pending === true;
       if (awaiting)
-        setTimeout(loadDesign, 500);
+        designTimer = setTimeout(loadDesign, 500);
       if (!awaiting) {
         $("designtext").value = designBlocks.map(function (b) {
           return b.box + "," + b.picks;
         }).join("\n");
       }
-      $("dstate").textContent = state;
+      $("dstate").textContent = designStatus(r);
     }).catch(function () {
       setConn(false);
     });
@@ -494,6 +795,40 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
         btn.textContent = "Save design";
       });
   }
+
+  function go(name) {
+    if (PAGES.indexOf(name) < 0) name = "running";
+    for (var i = 0; i < PAGES.length; i++) {
+      $("page-" + PAGES[i]).classList.toggle("hidden", PAGES[i] !== name);
+    }
+    if (name === "current" || name === "new") loadDesign();
+    if (name === "firmware" || name === "wifi") pollInfo();
+    window.scrollTo(0, 0);
+  }
+
+  document.addEventListener("click", function (e) {
+    var node = e.target;
+    while (node && node !== document) {
+      if (node.hasAttribute && node.hasAttribute("data-go")) {
+        go(node.getAttribute("data-go"));
+        return;
+      }
+      node = node.parentNode;
+    }
+  });
+
+  function setTheme(name) {
+    document.body.setAttribute("data-theme", name);
+    $("thLight").setAttribute("aria-pressed", name === "light" ? "true" : "false");
+    $("thDark").setAttribute("aria-pressed", name === "dark" ? "true" : "false");
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta)
+      meta.setAttribute("content", name === "dark" ? "#1c1c1e" : "#f2f2f7");
+    try { localStorage.setItem("theme", name); } catch (err) {}
+  }
+
+  $("thLight").addEventListener("click", function () { setTheme("light"); });
+  $("thDark").addEventListener("click", function () { setTheme("dark"); });
 
   $("scanbtn").addEventListener("click", function () {
     var btn = $("scanbtn");
@@ -606,7 +941,7 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
       note.className = "note err";
     });
     var data = new FormData();
-     data.append("firmware", file);
+    data.append("firmware", file);
     xhr.send(data);
   });
 
@@ -622,6 +957,12 @@ footer { max-width: 640px; margin: 0 auto; padding: 0 16px 28px; color: #5f6779;
 
   $("dreload").addEventListener("click", loadDesign);
   $("dsave").addEventListener("click", saveDesign);
+
+  var theme = null;
+  try { theme = localStorage.getItem("theme"); } catch (err) {}
+  if (theme !== "light" && theme !== "dark")
+    theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  setTheme(theme);
 
   loadDesign();
   pollStatus();
