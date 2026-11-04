@@ -267,5 +267,53 @@ void lcd_show_jam(void)
 	lcd_print_line(2, line);
 	lcd_print_line(3, "Clear SEN_1 input");
 }
+
+void lcd_show_firmware_updated(void)
+{
+	lcd_print_line(0, "FIRMWARE UPDATED");
+	lcd_print_line(1, "Update booted");
+	lcd_print_line(2, "Confirming in 60s");
+	lcd_print_line(3, "Do not power off");
+}
+
+void lcd_cursor_show(uint8_t col, uint8_t row)
+{
+	lcd_set_cursor(col, row);
+	lcd_command(0x0F);  // Display ON, cursor ON, blink ON
+}
+
+void lcd_cursor_hide(void)
+{
+	lcd_command(0x0C);  // Display ON, cursor OFF
+}
+
+void lcd_show_design_entry(int block, int box, int total, bool asking_box,
+			   const char field[4], uint8_t cursor, bool box_focus)
+{
+	char line[LCD_COLS + 1];
+
+	snprintf(line, sizeof(line), "BLOCK %d of %d", block, MAX_BLOCKS);
+	lcd_print_line(0, line);
+
+	if (asking_box) {
+		lcd_print_line(1, ">BOX ?  1-4");
+		snprintf(line, sizeof(line), "TOTAL PICK %04d", total);
+		lcd_print_line(2, line);
+		lcd_print_line(3, "#=finish  *=cancel");
+		lcd_cursor_hide();
+		return;
+	}
+
+	snprintf(line, sizeof(line), "BOX %d  %s", box, box_label(box));
+	lcd_print_line(1, line);
+	snprintf(line, sizeof(line), "PICKS [%.4s]", field);
+	lcd_print_line(2, line);
+	lcd_print_line(3, "#=save  *=clear");
+
+	if (box_focus)
+		lcd_cursor_show(4, 1);
+	else
+		lcd_cursor_show((uint8_t)(7 + cursor), 2);
+}
 #endif /* !DROPBOX_LCD_16X2 */
 #endif

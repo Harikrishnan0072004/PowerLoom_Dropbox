@@ -182,20 +182,74 @@ void lcd_show_status(int pattern_index, bool running)
 	const int next_index =
 	    wrap_pick(pattern_index + remaining_in_block + 1);
 
-	snprintf(left, sizeof(left), "C:%d/%03d",
+	/* Counters print without padding; the next block's box number is
+	 * pinned to the last column. */
+	snprintf(line, sizeof(line), "SET:%d/%d",
 		 shuttle_set_pos[pattern_index],
 		 shuttle_set_len[pattern_index]);
-	snprintf(right, sizeof(right), "NX:%d/%03d",
-		 shuttle_pattern[next_index],
-		 shuttle_set_len[next_index]);
-	compose_row(line, left, right);
+	int used = (int)strlen(line);
+	if (used > LCD_COLS - 1)
+		used = LCD_COLS - 1;
+	for (int i = used; i < LCD_COLS - 1; i++)
+		line[i] = ' ';
+	line[LCD_COLS - 1] = (char)('0' + shuttle_pattern[next_index]);
+	line[LCD_COLS] = '\0';
 	lcd_print_line(1, line);
 }
 
 void lcd_show_jam(void)
 {
-	lcd_print_line(0, "** SHUTTLE JAM");
-	lcd_print_line(1, "Clear SEN_1");
+	lcd_print_line(0, "** SHUTTLE JAM**");
+	lcd_print_line(1, "");
+}
+
+void lcd_show_firmware_updated(void)
+{
+	lcd_print_line(0, "FIRMWARE UPDATED");
+	lcd_print_line(1, "Confirming 60s");
+}
+
+void lcd_cursor_show(uint8_t col, uint8_t row)
+{
+	lcd_set_cursor(col, row);
+	lcd_command(0x0F);  // Display ON, cursor ON, blink ON
+}
+
+void lcd_cursor_hide(void)
+{
+	lcd_command(0x0C);  // Display ON, cursor OFF
+}
+
+void lcd_show_design_entry(int block, int box, int total, bool asking_box,
+			   const char field[4], uint8_t cursor, bool box_focus)
+{
+	char line[LCD_COLS + 1];
+
+	if (asking_box) {
+		snprintf(line, sizeof(line), "BLK%d BOX? T%04d", block, total);
+		lcd_print_line(0, line);
+		lcd_print_line(1, "#=OK  *=ESC");
+		/* Blink in the blank right after "BOX?" where the digit goes. */
+		uint8_t digits = 1;
+		for (int v = block; v >= 10; v /= 10)
+			digits++;
+		lcd_cursor_show((uint8_t)(8 + digits), 0);
+		return;
+	}
+
+	snprintf(line, sizeof(line), "BLK%d BOX%d T%04d", block, box, total);
+	lcd_print_line(0, line);
+	snprintf(line, sizeof(line), "PICK [%.4s] #=OK", field);
+	lcd_print_line(1, line);
+
+	if (box_focus) {
+		uint8_t digits = 1;
+		for (int v = block; v >= 10; v /= 10)
+			digits++;
+		lcd_cursor_show((uint8_t)(7 + digits), 0);
+	} else {
+		lcd_cursor_show((uint8_t)(6 + cursor), 1);
+	}
 }
 
 #define LCD16_MENU_ITEMS 3

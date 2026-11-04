@@ -1,0 +1,771 @@
+================================================================
+ DROPBOX - LCD SCREEN TEXT SHEET
+ file: docs/ui.txt          (plain text, edit freely)
+ code: dropbox.ino, src/features/display/lcd_16x2.c,
+       src/features/display/lcd_20x4.c, src/features/service/service_mode.c,
+       src/features/connectivity/wifi_portal.cpp
+
+ 16x2 = 16 columns x 2 rows   (DROPBOX_LCD_16X2 = 1)
+ 20x4 = 20 columns x 4 rows   (default, I2C backpack 0x27)
+
+ HOW TO READ
+ - Everything between | | is exactly one LCD row: 16 or 20 chars.
+   | | are guides only, they are NOT printed on the LCD.
+ - Row number 0..3 = lcd_print_line(row, ...).
+ - < > means a runtime value, not literal text.
+ - [v] = CGRAM slot 1 tick glyph (code: "\x01")
+   [X] = CGRAM slot 2 cross glyph (code: "\x02")
+ - "DROPPED" means lcd_print_line() ignores the call on that size,
+   because lcd_16x2.c:111 rejects row >= LCD_ROWS (2).
+ - Screens marked "20x4 ONLY" are written as 4-row layouts today and
+   are therefore cut or invisible on the 16x2.
+ - Version example "3.7.0" comes from include/firmware_version.h.
+================================================================
+
+ SCREEN INDEX
+ A. BOOT / STARTUP
+    1  Boot banner + version
+    2  EEPROM self-test result
+    3  Firmware updated (first boot after OTA)
+    4  OTA boot confirmation result
+    5  Fatal design error (halt)
+    6  Saved position notices
+ B. RUNTIME
+    7  Run status (BOX / set / next)
+    8  Shuttle jam
+ C. MENU / DESIGN
+    9  Main menu
+   10  Design view
+   11  Program design - ask box
+   12  Program design - pick entry (cursor)
+   13  Program cancelled
+   14  Design loaded summary
+   15  Input error (ui_error)
+   16  Web design notice
+ D. OTA / PORTAL
+   17  OTA confirm prompt
+   18  Starting portal
+   19  Portal could not start
+   20  Portal started
+   21  Portal flash write (countdown)
+ E. SERVICE MODE
+   22  PIN entry
+   23  Confirm question
+   24  Service menu
+   25  Service notices
+ F. CHECKLIST - 16x2 gaps
+
+
+================================================================
+ A. BOOT / STARTUP
+================================================================
+
+----------------------------------------------------------------
+ 1. BOOT BANNER + VERSION
+    code: dropbox.ino:923-929
+          rows from include/features/display/lcd_layout.h
+----------------------------------------------------------------
+ 16x2  (LCD_ROW_BANNER=0, LCD_ROW_VERSION=1)
+
+ 0 |  Tilt Pvt Ltd  |
+ 1 | Dropbox 3.7.0  |
+
+ 20x4  (LCD_ROW_BANNER=1, LCD_ROW_VERSION=2)
+
+ 0 |                    |
+ 1 |    Tilt Pvt Ltd    |
+ 2 |   Dropbox 3.7.0    |
+ 3 |                    |
+
+ NOTE: banner text is DROPBOX_BOOTUP_BANNER (include/boot_banner.h).
+       16x2 shows nothing else while this is up (2 s).
+
+
+----------------------------------------------------------------
+ 2. EEPROM SELF-TEST RESULT
+    code: dropbox.ino:938-949
+----------------------------------------------------------------
+ 16x2
+
+ 0 |EEprom OK       |
+ 1 |                |
+
+ 20x4
+
+ 0 |EEprom OK           |
+ 1 |                    |
+ 2 |                    |
+ 3 |                    |
+
+ Other texts on row 0:
+   "EEprom Failed"        (13)
+   "EEprom read failed"   (18 -> 16x2 shows "EEprom read fail")
+ Shown 2 s, then the status screen is drawn.
+
+
+----------------------------------------------------------------
+ 3. FIRMWARE UPDATED (first boot after OTA)
+    code: lcd_show_firmware_updated()
+          lcd_16x2.c (2 rows) / lcd_20x4.c (4 rows)
+          called from dropbox.ino:958-964
+----------------------------------------------------------------
+ 16x2  (rows 2-3 DROPPED)
+
+ 0 |FIRMWARE UPDATED|
+ 1 |Confirming 60s  |
+
+ 20x4
+
+ 0 |FIRMWARE UPDATED    |
+ 1 |Update booted       |
+ 2 |Confirming in 60s   |
+ 3 |Do not power off    |
+
+
+----------------------------------------------------------------
+ 4. OTA BOOT CONFIRMATION RESULT
+    code: dropbox.ino:1247-1255
+----------------------------------------------------------------
+ 16x2
+
+ 0 |OTA CONFIRMED   |
+ 1 |Rollback cancell|     (18-char text cut to 16)
+
+ 20x4
+
+ 0 |OTA CONFIRMED       |
+ 1 |Rollback cancelled  |
+
+ Failure variant:
+ 16x2
+
+ 0 |OTA CONFIRM FAIL|
+ 1 |Image still pend|
+
+ 20x4
+
+ 0 |OTA CONFIRM FAILED  |
+ 1 |Image still pending |
+
+
+----------------------------------------------------------------
+ 5. FATAL DESIGN ERROR (halts in while(true))
+    code: dropbox.ino:1000-1006
+----------------------------------------------------------------
+ 16x2
+
+ 0 |DESIGN ERROR    |
+ 1 |Empty or too lon|     (17-char text cut to 16)
+
+ 20x4
+
+ 0 |DESIGN ERROR        |
+ 1 |Empty or too long   |
+ 2 |                    |
+ 3 |                    |
+
+
+----------------------------------------------------------------
+ 6. SAVED POSITION NOTICES
+    code: dropbox.ino:1054-1064
+----------------------------------------------------------------
+ 16x2 (row 0 only, then status redraw)
+
+ 0 |No last Memory  |     (14 chars)
+ 0 |EEprom read fail|     (18-char text cut to 16)
+
+ 20x4 (row 0 only, then status redraw)
+
+ 0 |No last Memory      |
+ 0 |EEprom read failed  |
+
+================================================================
+ B. RUNTIME
+================================================================
+
+----------------------------------------------------------------
+ 7. RUN STATUS  (lcd_show_status)
+    code: lcd_16x2.c:164-198   lcd_20x4.c:222-259
+          called from dropbox.ino:774
+----------------------------------------------------------------
+ 16x2  (2 lines; left text + right-aligned text, right wins on overlap)
+
+ 0 |BOX 2         R*|
+ 1 |SET:12/448     3|
+
+ Counters print as plain numbers (no padding, no leading zeros); the
+ next block's box number is pinned to the last column:
+
+ 1 |SET:120/448    3|
+ 1 |SET:1200/4480  3|
+
+ Meanings:
+   left  row 0 = "BOX <n>"
+   right row 0 = R* while running / S* while stopped
+   row 1       = "SET:<set-pos>/<set-len>" from column 1, blanks to
+                 column 15, next block's box number in column 16.
+
+ Invalid pick:
+
+ 0 |INVALID PICK    |
+ 1 |                |
+
+ 20x4
+
+ 0 |BOX 2             R*|
+ 1 |SET   12/48         |
+ 2 |PICK  13/112        |
+ 3 |NEXT BOX 3 : 64     |
+
+ Meanings:
+   row 1 = set position / set length of the current block
+   row 2 = current pick / total picks
+   row 3 = next block's box and set length
+
+ Invalid pick:
+
+ 0 |INVALID PICK INDEX  |
+ 1 |                    |
+ 2 |                    |
+ 3 |                    |
+
+
+----------------------------------------------------------------
+ 8. SHUTTLE JAM  (lcd_show_jam)
+    code: lcd_16x2.c:195-199   lcd_20x4.c:261-269
+          called from dropbox.ino:1101
+----------------------------------------------------------------
+ 16x2
+
+ 0 |** SHUTTLE JAM**|
+ 1 |                |
+
+ 20x4
+
+ 0 |**  SHUTTLE JAM  ** |
+ 1 |MACHINE STOPPED     |
+ 2 |Held at pick 13     |
+ 3 |Clear SEN_1 input   |
+
+
+================================================================
+ C. MENU / DESIGN
+================================================================
+
+----------------------------------------------------------------
+ 9. MAIN MENU
+    code: 16x2 lcd_16x2.c:201-275 (popup, scrolling)
+          20x4 dropbox.ino:664-674 (static screen)
+----------------------------------------------------------------
+ 16x2 - 3 items, 2-row window, ">" marks the selection
+
+ selection = item 1
+
+ 0 |>1 Design view  |
+ 1 | 2 New design   |
+
+ selection = item 2
+
+ 0 |>2 New design   |
+ 1 | 3 OTA update   |
+
+ selection = item 3
+
+ 0 | 2 New design   |
+ 1 |>3 OTA update   |
+
+ Without DROPBOX_FEATURE_OTA, item 3 reads "3 (soon)":
+
+ 0 |>1 Design view  |
+ 1 | 3 (soon)       |
+
+ 0 | 2 New design   |
+ 1 |>3 (soon)       |
+
+ Keys: A = up, B = down, # = select, * = back,
+       1..3 = select directly (scrolls window),
+       L then R within 1.5 s = service mode.
+
+ 20x4
+
+ 0 |1 Current design    |
+ 1 |2 New design        |
+ 2 |3 OTA update *=Back |
+ 3 |                    |
+
+ Without OTA:
+
+ 0 |1 Current design    |
+ 1 |2 New design        |
+ 2 |3 (soon)   *=Back   |
+ 3 |                    |
+
+ Keys: 1..3 = select, * = back, L then R = service mode.
+
+
+----------------------------------------------------------------
+ 10. DESIGN VIEW
+     code: dropbox.ino:388-441
+----------------------------------------------------------------
+ 20x4  (2 blocks per page)
+
+ 0 |B01 Box1 x  48      |
+ 1 |B02 Box3 x 120      |
+ 2 |Pg 1/3  B<< A>> *Bac|
+ 3 |                    |
+
+ NOTE: the footer source text is 21 chars
+       ("Pg %d/%d  B<< A>> *Back") so the final "k" is cut off.
+ Keys: A = next page, B = previous page, * = back.
+
+ Last page with an odd block count:
+
+ 0 |B05 Box2 x  60      |
+ 1 |                    |
+ 2 |Pg 3/3  B<< A>> *Bac|
+ 3 |                    |
+
+ 16x2
+
+ 0 |B01 Box1 x  48  |
+ 1 |B02 Box3 x 120  |
+
+ NOTE: 16x2 now shows two blocks per page, but the footer is
+       on row 2 and is not drawn, so there is still no page
+       counter or key hint.
+
+
+----------------------------------------------------------------
+ 11. PROGRAM DESIGN - ASK BOX
+     code: dropbox.ino:311-393 (app state/keys)
+           lcd_16x2.c:223, lcd_20x4.c:290 (screen)
+----------------------------------------------------------------
+ 20x4
+
+ 0 |BLOCK 1 of 100      |
+ 1 |>BOX ?  1-4         |
+ 2 |TOTAL PICK 0000     |
+ 3 |#=finish  *=cancel  |
+
+ Keys: 1..4 = box, L = edit last block, # = finish, * = cancel.
+
+ 16x2
+
+ 0 |BLK1 BOX? T0000 |
+ 1 |#=OK  *=ESC     |
+
+ The hardware cursor blinks in the blank right after "BOX?" so it is
+ clear the box digit is typed there. 1-4 picks the box and moves on.
+
+ T0000 = running total of saved picks (0 = nothing saved yet),
+         the budget read-out against the 512-pick limit.
+
+ L = open the newest saved block for editing (box and picks), so a
+     mistake can be fixed without starting another block. Ignored
+     when nothing has been saved yet.
+
+ NOTE: at block 100 row 0 becomes 17 chars ("BLK100 BOX? T0000")
+       so the total's last digit is cut - accepted edge case.
+
+
+----------------------------------------------------------------
+ 12. PROGRAM DESIGN - PICK ENTRY  (cursor field)
+     code: dropbox.ino:394-545 (app state/keys)
+           lcd_16x2.c:223, lcd_20x4.c:290 (screen)
+----------------------------------------------------------------
+ 20x4
+
+ 0 |BLOCK 1 of 100      |
+ 1 |BOX 1  Base Level   |
+ 2 |PICKS [    ]        |
+ 3 |#=save  *=clear     |
+
+ 16x2
+
+ 0 |BLK1 BOX2 T0000 |
+ 1 |PICK [    ] #=OK|
+
+ Box labels: 1=Base Level 2=Lift +1 3=Lift +2 4=Full Lift
+
+ Typing model: the field starts EMPTY (4 blanks). The blinking
+ hardware cursor marks the cell being edited:
+
+ 2 |PICKS [1   ]        |   after "1": cursor on cell 2
+ 2 |PICKS [1_  ]        |   L/R move the cursor, no insert
+
+ A digit REPLACES the cell under the cursor, then the cursor
+ steps right (it stops on cell 4).
+
+   L = move left; at the leftmost cell another L moves the cursor
+       UP to the box digit
+   R = move right, never past the last typed digit
+   # = store the block: rejects 0, >999, block limit reached,
+       and any total over 512
+   * = clear the field; press * again on an empty field to go
+       back to the box step
+ After # the field clears and the screen returns to ask box.
+
+ Reviewing/editing stored blocks (L/R on the box row):
+
+ L on the ASK BOX screen opens the newest saved block directly, with
+ its picks prefilled and the cursor on its box digit.
+
+ 0 |BLK3 BOX2 T0248 |     newest block, pick entry
+ 1 |PICK [    ] #=OK|
+
+ L at the leftmost cell -> cursor on the box digit (row 0)
+
+ 0 |BLK3 BOX2 T0248 |
+ 1 |PICK [    ] #=OK|
+
+ L again -> previous stored block, its picks prefilled
+
+ 0 |BLK2 BOX3 T0248 |
+ 1 |PICK [120 ] #=OK|
+
+ L again
+
+ 0 |BLK1 BOX1 T0248 |
+ 1 |PICK [48  ] #=OK|
+
+ L steps back one block per press, down to BLK1 (the first block
+ entered). R steps forward again and stops on the block being
+ typed, with any digits already typed put back in the field. If no
+ block is pending, R from the newest block returns to ASK BOX.
+
+ While reviewing, the block number in the header is the cue that
+ it is not the newest block. 1-4 change that block's box, digits
+ replace the picks, # re-saves it (total re-checked) and returns
+ to the newest block, * clears the field, * again leaves the
+ review without saving.
+
+ NOTE: 16x2 has no room for the L/R and *=clear hints (row 1
+       shows "#=OK" only); the cursor itself is the feedback.
+
+
+----------------------------------------------------------------
+ 13. PROGRAM CANCELLED
+     code: dropbox.ino:378-389
+----------------------------------------------------------------
+ 16x2
+
+ 0 |CANCELLED       |
+ 1 |Previous design |     (20-char text cut to 16)
+
+ 20x4
+
+ 0 |CANCELLED           |
+ 1 |Previous design kept|
+ 2 |                    |
+ 3 |                    |
+
+ Shown 0.9 s.
+
+
+----------------------------------------------------------------
+ 14. DESIGN LOADED SUMMARY
+     code: dropbox.ino:530-542
+----------------------------------------------------------------
+ 16x2
+
+ 0 |DESIGN LOADED   |
+ 1 |B3  P248        |
+
+ 20x4
+
+ 0 |DESIGN LOADED       |
+ 1 |B3  P248            |
+ 2 |                    |
+ 3 |                    |
+
+ Row 1 = block count, then pick count.
+ If flash save fails, ui_error shows "FLASH SAVE FAILE" (17->16)
+ on row 1 (16x2) or row 3 (20x4).
+
+ Shown 1.5 s.
+
+
+----------------------------------------------------------------
+ 15. INPUT ERROR  (ui_error)
+     code: dropbox.ino:247-254, row from lcd_layout.h
+----------------------------------------------------------------
+ 20x4  (LCD_ROW_ERROR = 3, then caller redraws)
+
+ 3 |Max 999 picks       |
+
+ 16x2  (LCD_ROW_ERROR = 1, then caller redraws)
+
+ 1 |Max 999 picks   |
+
+ The hardware cursor is switched off first, so the blink does not
+ sit on top of the message.
+
+ Possible messages:
+   "EMPTY - add a block"      (19 -> "EMPTY - add a bl")
+   "BOX must be 1-4"          (14, fits 16)
+   "Max 999 picks"            (13, fits 16)
+   "Picks must be > 0"        (17 -> "Picks must be > ")
+   "Block limit reached"      (19 -> "Block limit reac")
+   "Over 512 pick limit"      (19 -> "Over 512 pick li")
+   "FLASH SAVE FAILED"        (17 -> "FLASH SAVE FAILE")
+   "Coming soon"              (11, fits 16)
+
+
+----------------------------------------------------------------
+ 16. WEB DESIGN NOTICE  (design applied from portal)
+     code: dropbox.ino:612-625
+----------------------------------------------------------------
+ 20x4 - saved to flash
+
+ 0 |                    |
+ 1 |  [v] DESIGN SAVED  |
+ 2 |  Stored in flash   |
+ 3 |                    |
+
+ 20x4 - RAM only, flash failed
+
+ 0 |                    |
+ 1 |   DESIGN APPLIED   |
+ 2 |RAM only - no flash |
+ 3 |                    |
+
+ 16x2  (row 2 DROPPED)
+
+ 0 |                |
+ 1 |  [v] DESIGN SAVED  |     (centred text, 16 wide)
+
+ Shown 2 s.
+
+
+================================================================
+ D. OTA / PORTAL
+================================================================
+
+----------------------------------------------------------------
+ 17. OTA CONFIRM PROMPT
+     code: dropbox.ino:711-716
+----------------------------------------------------------------
+ 20x4
+
+ 0 |Stop machine        |
+ 1 |A=confirm           |
+ 2 |*=cancel            |
+ 3 |                    |
+
+ 16x2
+
+ 0 |Stop machine    |
+ 1 |A=confirm       |
+
+ NOTE: A=confirm is now visible; *=cancel (row 2) is still not
+       drawn. Machine is stopped while this screen is up.
+
+ Keys: A = start portal, anything else = back.
+
+
+----------------------------------------------------------------
+ 18. STARTING PORTAL  (20x4 ONLY layout)
+     code: dropbox.ino:723-726
+----------------------------------------------------------------
+ 20x4
+
+ 0 |Starting portal     |
+ 1 |Keep machine stopped|
+ 2 |                    |
+ 3 |Please wait...      |
+
+ 16x2  (rows 2-3 DROPPED)
+
+ 0 |Starting portal |
+ 1 |Keep machine sto|     (20-char text cut to 16)
+
+ Shown while the portal task starts (~3 s).
+
+
+----------------------------------------------------------------
+ 19. PORTAL COULD NOT START  (20x4 ONLY layout)
+     code: dropbox.ino:730-734
+----------------------------------------------------------------
+ 20x4
+
+ 0 |WI-FI PORTAL        |
+ 1 |Could not start     |
+ 2 |                    |
+ 3 |*=Back              |
+
+ 16x2  (rows 2-3 DROPPED)
+
+ 0 |WI-FI PORTAL    |
+ 1 |Could not start |
+
+ PROBLEM: the "*=Back" hint is invisible, but the code still
+          waits for any key.
+
+
+----------------------------------------------------------------
+ 20. PORTAL STARTED  (20x4 ONLY layout)
+     code: dropbox.ino:737-741
+----------------------------------------------------------------
+ 20x4
+
+ 0 |PORTAL STARTED      |
+ 1 |AP: TilT-Loom-XXXX  |
+ 2 |http://tilt-loom.loc|     (22-char text cut to 20)
+ 3 |*=Back              |
+
+ 16x2  (rows 2-3 DROPPED)
+
+ 0 |PORTAL STARTED  |
+ 1 |AP: TilT-Loom-XX|     (18-char text cut to 16)
+
+ PROBLEM: the URL is never shown on the 16x2.
+
+
+----------------------------------------------------------------
+ 21. PORTAL FLASH WRITE
+     code: wifi_portal.cpp:650-658
+----------------------------------------------------------------
+ 20x4  (countdown 3, 2, 1 - one second each)
+
+ 0 |Image written OK    |
+ 1 |Restarting in 3...  |
+ 2 |Do not power off    |
+ 3 |                    |
+
+ 16x2
+
+ 0 |Image written OK|
+ 1 |Restarting in 3.|
+
+ NOTE: the 16x2 now shows the countdown, but "Do not power off"
+       (row 2) is still not drawn during the risky part.
+
+
+================================================================
+ E. SERVICE MODE
+================================================================
+
+----------------------------------------------------------------
+ 22. PIN ENTRY
+     code: service_mode.c:73-84, 114-147
+----------------------------------------------------------------
+ 16x2
+
+ 0 |                |
+ 1 |   PIN: ____    |
+
+ 20x4
+
+ 0 |                    |
+ 1 |                    |
+ 2 |     PIN: ____      |
+ 3 |#=OK  B=DEL  *=BACK |
+
+ Value line: "PIN: " + 4 chars, each digit shown as "*", empty as "_"
+   PIN: ____   PIN: *___   PIN: **__   PIN: ***_   PIN: ****
+
+ Titles used: none on login; "NEW PIN" and "REPEAT PIN" still
+   appear on row 0 for the two change-PIN steps.
+ Keys: 0..9 = digit, B = delete, # = OK (only with 4 digits), * = back.
+
+
+----------------------------------------------------------------
+ 23. CONFIRM QUESTION
+     code: service_mode.c:86-97, 191-198
+----------------------------------------------------------------
+ 16x2
+
+ 0 |  USE FACTORY?  |
+ 1 |#=Yes  *=No     |
+
+ 20x4
+
+ 0 |                    |
+ 1 |                    |
+ 2 |    USE FACTORY?    |
+ 3 |#=Yes  *=No         |
+
+ Questions: "USE FACTORY?" (switch to factory design)
+            "USE USER?"    (switch back to user design)
+ Keys: # = yes, anything else = no.
+
+
+----------------------------------------------------------------
+ 24. SERVICE MENU
+     code: service_mode.c:99-112, 225-241
+----------------------------------------------------------------
+ 16x2
+
+ 0 |1 PIN  2 Design |
+ 1 |FACTORY *=Exit  |
+
+ with user design active:
+
+ 0 |1 PIN  2 Design |
+ 1 |USER    *=Exit  |
+
+ 20x4
+
+ 0 |1 Change PIN        |
+ 1 |2 Design: FACTORY   |
+ 2 |* Exit              |
+ 3 |                    |
+
+ with user design active:
+
+ 1 |2 Design: USER      |
+
+ Keys: 1 = change PIN, 2 = toggle design source, * = exit.
+
+
+----------------------------------------------------------------
+ 25. SERVICE NOTICES  (centred on row 1)
+     code: service_mode.c:64-71
+----------------------------------------------------------------
+ 16x2  (rows 2-3 DROPPED)
+
+ 0 |                |
+ 1 | [X] WRONG PIN  |
+
+ 20x4
+
+ 0 |                    |
+ 1 |   [X] WRONG PIN    |
+ 2 |                    |
+ 3 |                    |
+
+ Messages:
+   [X] WRONG PIN        (16x2 fits)
+   [X] ACCESS DENIED    (17 -> 16x2 shows "[X] ACCESS DENI")
+   [X] ACCESS DENIED    on 3rd wrong attempt
+   [X] PIN MISMATCH     (16, fits both)
+   [X] SAVE FAILED      (15, fits both)
+   [v] PIN SAVED        (12, fits both)
+   [v] FACTORY DESIGN   (18 -> 16x2 shows "[v] FACTORY DESI")
+   [v] USER DESIGN      (15, fits both)
+
+ Shown 1.5 s.
+
+
+================================================================
+ F. CHECKLIST - 16x2 GAPS TO FIX
+================================================================
+ [x] #12 pick field visible on 16x2, hardware cursor marks the cell
+ [x] #12 L at leftmost cell -> box digit; L again -> edit stored blocks
+ [x] #15 ui_error uses LCD_ROW_ERROR (row 1 on 16x2)
+ [x] #11 program design: block + total on 16x2 row 0
+ [x] #14 design loaded: blocks/picks on row 1 both sizes
+ [ ] #12 16x2 cannot show the L/R and *=clear hints
+ [ ] #12 a reviewed block has no marker; only its block number differs
+ [ ] #12 block 100 header 17 chars on 16x2 (last digit cut)
+ [ ] #17 OTA confirm: *=cancel (row 2) hidden
+ [ ] #21 "Do not power off" invisible during flash
+ [ ] #10 design view 16x2: no page counter or key hint
+ [ ] #13 cancelled: text clipped at 16 chars
+ [ ] #16 web notice: "Stored in flash" hidden
+ [ ] #18/#19/#20 portal screens: hints and URL hidden
+ [ ] #3 firmware-updated: "Do not power off" warning hidden
+ [ ] #1/#2 single-line screens occupy row 0 and leave row 1 blank
+================================================================
+ END
+================================================================

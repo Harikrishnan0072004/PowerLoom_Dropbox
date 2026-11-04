@@ -89,7 +89,7 @@ static void svc_draw_confirm(const char *question)
 	svc_center(0, question);
 	lcd_print_line(1, "#=Yes  *=No");
 #else
-	lcd_print_line(0, "CONFIRM");
+	lcd_print_line(0, "");
 	lcd_print_line(1, "");
 	svc_center(2, question);
 	lcd_print_line(3, "#=Yes  *=No");
@@ -104,10 +104,10 @@ static void svc_draw_menu(void)
 	lcd_print_line(0, "1 PIN  2 Design");
 	lcd_print_line(1, factory ? "FACTORY *=Exit" : "USER    *=Exit");
 #else
-	lcd_print_line(0, "SERVICE MENU");
-	lcd_print_line(1, "1 Change PIN");
-	lcd_print_line(2, factory ? "2 Design: FACTORY" : "2 Design: USER");
-	lcd_print_line(3, "* Exit");
+	lcd_print_line(0, "1 Change PIN");
+	lcd_print_line(1, factory ? "2 Design: FACTORY" : "2 Design: USER");
+	lcd_print_line(2, "* Exit");
+	lcd_print_line(3, "");
 #endif
 }
 
@@ -150,7 +150,7 @@ static bool svc_authenticate(void)
 {
 	for (int attempt = 1; attempt <= SVC_MAX_ATTEMPTS; attempt++) {
 		uint16_t pin = 0;
-		if (!svc_enter_pin("SERVICE MODE", "PIN: ", &pin))
+		if (!svc_enter_pin("", "PIN: ", &pin))
 			return false;
 		if (pin == service_settings_pin())
 			return true;

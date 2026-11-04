@@ -649,11 +649,11 @@ static void handle_upload_done()
 		coil_release_active();
 		for (int n = 3; n > 0; n--) {
 			char line[LCD_COLS + 1];
-			lcd_print_line(0, "OTA UPDATE");
-			lcd_print_line(1, "Image written OK");
+			lcd_print_line(0, "Image written OK");
 			snprintf(line, sizeof line, "Restarting in %d...", n);
-			lcd_print_line(2, line);
-			lcd_print_line(3, "Do not power off");
+			lcd_print_line(1, line);
+			lcd_print_line(2, "Do not power off");
+			lcd_print_line(3, "");
 			delay(1000);
 		}
 		ESP.restart();

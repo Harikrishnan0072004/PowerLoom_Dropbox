@@ -21,7 +21,10 @@
 #if defined(ARDUINO_ARCH_RP2040)
 #include "board_rp2040.h"
 #elif defined(ARDUINO_ARCH_ESP32)
-#if defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
+/* ARDUINO_ESP32S3_DEV comes from the compile command line, so it is visible
+ * even in C translation units that include this header before Arduino.h. */
+#if defined(ARDUINO_ESP32S3_DEV) || defined(CONFIG_IDF_TARGET_ESP32S3) || \
+	defined(DROPBOX_BOARD_ESP32_S3)
 #include "board_esp32_s3_wroom1.h"
 #else
 #include "board_esp32_wroom.h"
@@ -73,41 +76,32 @@
 #if DROPBOX_LCD_16X2
 #define LCD_COLS 16
 #define LCD_ROWS 2
-/* Parallel 4-bit wiring (reference/lcd_16x2.ino); override at build time. */
-#ifndef LCD_PIN_RS
-#define LCD_PIN_RS 16
+/* The parallel pins are board wiring and live in the board header. */
+#if !defined(LCD_PIN_RS) || !defined(LCD_PIN_E) || !defined(LCD_PIN_D4) ||          \
+    !defined(LCD_PIN_D5) || !defined(LCD_PIN_D6) || !defined(LCD_PIN_D7)
+#error "16x2 LCD pins are not defined for this board: add LCD_PIN_* to its board header"
 #endif
-#ifndef LCD_PIN_E
-#define LCD_PIN_E 17
+
+#define DROPBOX_LCD_USES_PIN(p)                                            \
+	((p) == LCD_PIN_RS || (p) == LCD_PIN_E || (p) == LCD_PIN_D4 ||     \
+	 (p) == LCD_PIN_D5 || (p) == LCD_PIN_D6 || (p) == LCD_PIN_D7)
+
+/* Refuse combinations that would drive one line from two places. */
+#if DROPBOX_FEATURE_HEARTBEAT && DROPBOX_LCD_USES_PIN(HB_LED)
+#error "16x2 LCD shares a pin with HB_LED: build with DROPBOX_FEATURE_HEARTBEAT=0"
 #endif
-#ifndef LCD_PIN_D4
-#define LCD_PIN_D4 10
-#endif
-#ifndef LCD_PIN_D5
-#define LCD_PIN_D5 21
-#endif
-#ifndef LCD_PIN_D6
-#define LCD_PIN_D6 14
-#endif
-#ifndef LCD_PIN_D7
-#define LCD_PIN_D7 8
+#if DROPBOX_FEATURE_RUNSTATE_EEPROM && DROPBOX_LCD_USES_PIN(I2C_SDA)
+#error "16x2 LCD shares a pin with I2C SDA: build with DROPBOX_FEATURE_RUNSTATE_EEPROM=0"
 #endif
 #else
 #define LCD_COLS 20
 #define LCD_ROWS 4
 #endif
 
-/* The 16x2 reference wiring shares pins with other features, so refuse
- * to build a configuration that would drive the LCD lines twice.
- * DESIGN_STORAGE is safe: it uses internal flash emulation, not I2C. */
-#if DROPBOX_LCD_16X2 && DROPBOX_FEATURE_RUNSTATE_EEPROM
-#error "16x2 LCD uses GPIO8 (I2C SDA): build with DROPBOX_FEATURE_RUNSTATE_EEPROM=0"
-#endif
+/* bcd_pins[] is an array, so this one stays a flag check: on every board
+ * that wires a 16x2 today the BCD pins overlap the LCD lines. */
 #if DROPBOX_LCD_16X2 && DROPBOX_FEATURE_BCD_DISPLAY
-#error "16x2 LCD uses GPIO14: build with DROPBOX_FEATURE_BCD_DISPLAY=0"
-#endif
-#if DROPBOX_LCD_16X2 && DROPBOX_FEATURE_HEARTBEAT
-#error "16x2 LCD uses GPIO10: build with DROPBOX_FEATURE_HEARTBEAT=0"
+#error "16x2 LCD shares a pin with the BCD display: build with DROPBOX_FEATURE_BCD_DISPLAY=0"
 #endif
 
 #define KP_ROWS 4
