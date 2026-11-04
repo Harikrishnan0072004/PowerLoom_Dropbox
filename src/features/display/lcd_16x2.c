@@ -67,6 +67,12 @@ void lcd_clear(void)
 
 void lcd_init(void)
 {
+	/* The panel is parallel, but the I2C bus is shared with the rest of
+	 * the firmware (EEPROM, scan), so it is brought up here like the
+	 * 20x4 driver does. */
+	if (!board_i2c_init())
+		platform_log_line("[I2C] init failed");
+
 	platform_pin_output(LCD_PIN_RS);
 	platform_pin_output(LCD_PIN_E);
 	platform_pin_output(LCD_PIN_D4);
@@ -228,7 +234,7 @@ void lcd_show_design_entry(int block, int box, int total, bool asking_box,
 	if (asking_box) {
 		snprintf(line, sizeof(line), "BLK%d BOX? T%04d", block, total);
 		lcd_print_line(0, line);
-		lcd_print_line(1, "#=OK  *=ESC");
+		lcd_print_line(1, "OK  ESC");
 		/* Blink in the blank right after "BOX?" where the digit goes. */
 		uint8_t digits = 1;
 		for (int v = block; v >= 10; v /= 10)
@@ -239,7 +245,7 @@ void lcd_show_design_entry(int block, int box, int total, bool asking_box,
 
 	snprintf(line, sizeof(line), "BLK%d BOX%d T%04d", block, box, total);
 	lcd_print_line(0, line);
-	snprintf(line, sizeof(line), "PICK [%.4s] #=OK", field);
+	snprintf(line, sizeof(line), "PICK [%.4s] OK", field);
 	lcd_print_line(1, line);
 
 	if (box_focus) {

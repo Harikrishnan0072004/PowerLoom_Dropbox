@@ -593,7 +593,7 @@ void design_view()
 				lcd_print_line(1, "");
 			}
 
-			snprintf(line, sizeof(line), "Pg %d/%d  B<< A>> *Back",
+			snprintf(line, sizeof(line), "Pg %d/%d B<< A>> ESC",
 				 page + 1, page_count);
 			lcd_print_line(2, line);
 			lcd_print_line(3, "");
@@ -840,9 +840,9 @@ void run_menu()
 			lcd_print_line(0, "1 Current design");
 			lcd_print_line(1, "2 New design");
 #if DROPBOX_FEATURE_OTA
-			lcd_print_line(2, "3 OTA update *=Back");
+			lcd_print_line(2, "3 OTA update  ESC");
 #else
-			lcd_print_line(2, "3 (soon)   *=Back");
+			lcd_print_line(2, "3 (soon)    ESC");
 #endif
 			lcd_print_line(3, "");
 			dirty = false;
@@ -886,7 +886,7 @@ void run_menu()
 #if DROPBOX_FEATURE_OTA
 			lcd_print_line(0, "Stop machine");
 			lcd_print_line(1, "A=confirm");
-			lcd_print_line(2, "*=cancel");
+			lcd_print_line(2, "ESC");
 			lcd_print_line(3, "");
 			char confirm = keypad_wait_key();
 			if (confirm == 'A') {
@@ -905,14 +905,14 @@ void run_menu()
 					lcd_print_line(0, "WI-FI PORTAL");
 					lcd_print_line(1, "Could not start");
 					lcd_print_line(2, "");
-					lcd_print_line(3, "*=Back");
+					lcd_print_line(3, "ESC");
 					keypad_wait_key();
 				} else {
 					vTaskDelay(pdMS_TO_TICKS(3000));
 					lcd_print_line(0, "PORTAL STARTED");
 					lcd_print_line(1, "AP: TilT-Loom-XXXX");
 					lcd_print_line(2, "http://tilt-loom.local");
-					lcd_print_line(3, "*=Back");
+					lcd_print_line(3, "ESC");
 					keypad_wait_key();
 				}
 				dirty = true;

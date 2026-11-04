@@ -299,7 +299,7 @@ void lcd_show_design_entry(int block, int box, int total, bool asking_box,
 		lcd_print_line(1, ">BOX ?  1-4");
 		snprintf(line, sizeof(line), "TOTAL PICK %04d", total);
 		lcd_print_line(2, line);
-		lcd_print_line(3, "#=finish  *=cancel");
+		lcd_print_line(3, "OK  ESC");
 		lcd_cursor_hide();
 		return;
 	}
@@ -308,7 +308,7 @@ void lcd_show_design_entry(int block, int box, int total, bool asking_box,
 	lcd_print_line(1, line);
 	snprintf(line, sizeof(line), "PICKS [%.4s]", field);
 	lcd_print_line(2, line);
-	lcd_print_line(3, "#=save  *=clear");
+	lcd_print_line(3, "OK  ESC");
 
 	if (box_focus)
 		lcd_cursor_show(4, 1);

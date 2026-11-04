@@ -282,7 +282,7 @@
  0 | 2 New design   |
  1 |>3 (soon)       |
 
- Keys: A = up, B = down, # = select, * = back,
+ Keys: A = up, B = down, OK = select, ESC = back,
        1..3 = select directly (scrolls window),
        L then R within 1.5 s = service mode.
 
@@ -290,17 +290,17 @@
 
  0 |1 Current design    |
  1 |2 New design        |
- 2 |3 OTA update *=Back |
+ 2 |3 OTA update  ESC   |
  3 |                    |
 
  Without OTA:
 
  0 |1 Current design    |
  1 |2 New design        |
- 2 |3 (soon)   *=Back   |
+ 2 |3 (soon)    ESC     |
  3 |                    |
 
- Keys: 1..3 = select, * = back, L then R = service mode.
+ Keys: 1..3 = select, ESC = back, L then R = service mode.
 
 
 ----------------------------------------------------------------
@@ -311,18 +311,18 @@
 
  0 |B01 Box1 x  48      |
  1 |B02 Box3 x 120      |
- 2 |Pg 1/3  B<< A>> *Bac|
+ 2 |Pg 1/3 B<< A>> ESC  |
  3 |                    |
 
- NOTE: the footer source text is 21 chars
-       ("Pg %d/%d  B<< A>> *Back") so the final "k" is cut off.
- Keys: A = next page, B = previous page, * = back.
+ NOTE: the footer fits 20 columns ("Pg %d/%d B<< A>> ESC" is 18
+       with one-digit page numbers, 20 with two).
+ Keys: A = next page, B = previous page, ESC = back.
 
  Last page with an odd block count:
 
  0 |B05 Box2 x  60      |
  1 |                    |
- 2 |Pg 3/3  B<< A>> *Bac|
+ 2 |Pg 3/3 B<< A>> ESC  |
  3 |                    |
 
  16x2
@@ -345,14 +345,14 @@
  0 |BLOCK 1 of 100      |
  1 |>BOX ?  1-4         |
  2 |TOTAL PICK 0000     |
- 3 |#=finish  *=cancel  |
+ 3 |OK  ESC             |
 
- Keys: 1..4 = box, L = edit last block, # = finish, * = cancel.
+ Keys: 1..4 = box, L = edit last block, OK = finish, ESC = cancel.
 
  16x2
 
  0 |BLK1 BOX? T0000 |
- 1 |#=OK  *=ESC     |
+ 1 |OK  ESC         |
 
  The hardware cursor blinks in the blank right after "BOX?" so it is
  clear the box digit is typed there. 1-4 picks the box and moves on.
@@ -378,12 +378,12 @@
  0 |BLOCK 1 of 100      |
  1 |BOX 1  Base Level   |
  2 |PICKS [    ]        |
- 3 |#=save  *=clear     |
+ 3 |OK  ESC             |
 
  16x2
 
  0 |BLK1 BOX2 T0000 |
- 1 |PICK [    ] #=OK|
+ 1 |PICK [    ] OK  |
 
  Box labels: 1=Base Level 2=Lift +1 3=Lift +2 4=Full Lift
 
@@ -399,9 +399,9 @@
    L = move left; at the leftmost cell another L moves the cursor
        UP to the box digit
    R = move right, never past the last typed digit
-   # = store the block: rejects 0, >999, block limit reached,
+   OK = store the block: rejects 0, >999, block limit reached,
        and any total over 512
-   * = clear the field; press * again on an empty field to go
+   ESC = clear the field; press ESC again on an empty field to go
        back to the box step
  After # the field clears and the screen returns to ask box.
 
@@ -411,22 +411,22 @@
  its picks prefilled and the cursor on its box digit.
 
  0 |BLK3 BOX2 T0248 |     newest block, pick entry
- 1 |PICK [    ] #=OK|
+ 1 |PICK [    ] OK  |
 
  L at the leftmost cell -> cursor on the box digit (row 0)
 
  0 |BLK3 BOX2 T0248 |
- 1 |PICK [    ] #=OK|
+ 1 |PICK [    ] OK  |
 
  L again -> previous stored block, its picks prefilled
 
  0 |BLK2 BOX3 T0248 |
- 1 |PICK [120 ] #=OK|
+ 1 |PICK [120 ] OK  |
 
  L again
 
  0 |BLK1 BOX1 T0248 |
- 1 |PICK [48  ] #=OK|
+ 1 |PICK [48  ] OK  |
 
  L steps back one block per press, down to BLK1 (the first block
  entered). R steps forward again and stops on the block being
@@ -439,8 +439,8 @@
  to the newest block, * clears the field, * again leaves the
  review without saving.
 
- NOTE: 16x2 has no room for the L/R and *=clear hints (row 1
-       shows "#=OK" only); the cursor itself is the feedback.
+ NOTE: 16x2 has no room for the L/R and ESC=clear hints (row 1
+       shows "OK" only); the cursor itself is the feedback.
 
 
 ----------------------------------------------------------------
@@ -549,7 +549,7 @@
 
  0 |Stop machine        |
  1 |A=confirm           |
- 2 |*=cancel            |
+ 2 |ESC                 |
  3 |                    |
 
  16x2
@@ -557,7 +557,7 @@
  0 |Stop machine    |
  1 |A=confirm       |
 
- NOTE: A=confirm is now visible; *=cancel (row 2) is still not
+ NOTE: A=confirm is now visible; ESC (row 2) is still not
        drawn. Machine is stopped while this screen is up.
 
  Keys: A = start portal, anything else = back.
@@ -591,14 +591,14 @@
  0 |WI-FI PORTAL        |
  1 |Could not start     |
  2 |                    |
- 3 |*=Back              |
+ 3 |ESC                 |
 
  16x2  (rows 2-3 DROPPED)
 
  0 |WI-FI PORTAL    |
  1 |Could not start |
 
- PROBLEM: the "*=Back" hint is invisible, but the code still
+ PROBLEM: the "ESC" hint is invisible, but the code still
           waits for any key.
 
 
@@ -611,7 +611,7 @@
  0 |PORTAL STARTED      |
  1 |AP: TilT-Loom-XXXX  |
  2 |http://tilt-loom.loc|     (22-char text cut to 20)
- 3 |*=Back              |
+ 3 |ESC                 |
 
  16x2  (rows 2-3 DROPPED)
 
@@ -659,14 +659,14 @@
  0 |                    |
  1 |                    |
  2 |     PIN: ____      |
- 3 |#=OK  B=DEL  *=BACK |
+ 3 |OK  B=DEL  ESC      |
 
  Value line: "PIN: " + 4 chars, each digit shown as "*", empty as "_"
    PIN: ____   PIN: *___   PIN: **__   PIN: ***_   PIN: ****
 
  Titles used: none on login; "NEW PIN" and "REPEAT PIN" still
    appear on row 0 for the two change-PIN steps.
- Keys: 0..9 = digit, B = delete, # = OK (only with 4 digits), * = back.
+ Keys: 0..9 = digit, B = delete, OK (only with 4 digits), ESC = back.
 
 
 ----------------------------------------------------------------
@@ -676,18 +676,18 @@
  16x2
 
  0 |  USE FACTORY?  |
- 1 |#=Yes  *=No     |
+ 1 |OK  ESC         |
 
  20x4
 
  0 |                    |
  1 |                    |
  2 |    USE FACTORY?    |
- 3 |#=Yes  *=No         |
+ 3 |OK  ESC             |
 
  Questions: "USE FACTORY?" (switch to factory design)
             "USE USER?"    (switch back to user design)
- Keys: # = yes, anything else = no.
+ Keys: OK = yes, anything else = no.
 
 
 ----------------------------------------------------------------
@@ -697,12 +697,12 @@
  16x2
 
  0 |1 PIN  2 Design |
- 1 |FACTORY *=Exit  |
+ 1 |FACTORY ESC     |
 
  with user design active:
 
  0 |1 PIN  2 Design |
- 1 |USER    *=Exit  |
+ 1 |USER    ESC     |
 
  20x4
 
@@ -715,7 +715,7 @@
 
  1 |2 Design: USER      |
 
- Keys: 1 = change PIN, 2 = toggle design source, * = exit.
+ Keys: 1 = change PIN, 2 = toggle design source, ESC = exit.
 
 
 ----------------------------------------------------------------
@@ -755,10 +755,10 @@
  [x] #15 ui_error uses LCD_ROW_ERROR (row 1 on 16x2)
  [x] #11 program design: block + total on 16x2 row 0
  [x] #14 design loaded: blocks/picks on row 1 both sizes
- [ ] #12 16x2 cannot show the L/R and *=clear hints
+ [ ] #12 16x2 cannot show the L/R and ESC=clear hints
  [ ] #12 a reviewed block has no marker; only its block number differs
  [ ] #12 block 100 header 17 chars on 16x2 (last digit cut)
- [ ] #17 OTA confirm: *=cancel (row 2) hidden
+ [ ] #17 OTA confirm: ESC (row 2) hidden
  [ ] #21 "Do not power off" invisible during flash
  [ ] #10 design view 16x2: no page counter or key hint
  [ ] #13 cancelled: text clipped at 16 chars

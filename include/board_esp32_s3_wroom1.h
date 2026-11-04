@@ -20,15 +20,16 @@
 #define I2C_SCL 9
 #define I2C_HZ 100000UL
 
-/* 16x2 parallel LCD (4-bit). These share the header with RS485 TX/RX,
- * HB_LED, BCD and I2C SDA, so the conflicting features must be off
- * when DROPBOX_LCD_16X2=1. */
+/* 16x2 parallel LCD (4-bit). RS/E share the header with RS485 RX/TX,
+ * D4 with HB_LED and D6 with a BCD pin, so those features must be off
+ * when DROPBOX_LCD_16X2=1. D7 is on IO43 (UART0 TX), which keeps the
+ * I2C pins 8/9 free. */
 #define LCD_PIN_RS 16
 #define LCD_PIN_E 17
 #define LCD_PIN_D4 10
 #define LCD_PIN_D5 21
 #define LCD_PIN_D6 14
-#define LCD_PIN_D7 8
+#define LCD_PIN_D7 43
 
 /* RS485 module UART side: TX is the ESP output, RX is the module output. */
 #define RS485_TX_PIN 17
@@ -56,7 +57,7 @@ static const uint8_t kp_col_pins[4] = {38, 39, 3, 15};
 11 D4	IO10
 12 D5	IO21
 13 D6	IO14
-14 D7	IO8
+14 D7	IO43
 15 A	5V through about 100 Ω
 16 K	GND
 LCD pin	Signal	ESP32-S3
@@ -65,7 +66,7 @@ LCD pin	Signal	ESP32-S3
 11	D4	IO10
 12	D5	IO21
 13	D6	IO14
-14	D7	IO12
+14	D7	IO43
 
 
 */
