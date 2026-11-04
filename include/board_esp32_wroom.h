@@ -14,8 +14,6 @@
 #define ENCODER_SWITCH 35
 #define COIL_A 25
 #define COIL_B 26
-#define LED_A COIL_A
-#define LED_B COIL_B
 #define HB_LED 2
 
 #define I2C_SDA 21

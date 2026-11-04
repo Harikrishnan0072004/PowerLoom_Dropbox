@@ -11,6 +11,7 @@
 #include "../../include/feature_macros.h"
 #include "../../include/board_config.h"
 #include "../../include/platform_api.h"
+#include "../../include/features/diagnostics/log_buffer.h"
 
 #if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_OTA
 #include <WiFi.h>
@@ -36,11 +37,14 @@ void platform_log(const char *format, ...)
 	vsnprintf(message, sizeof(message), format, args);
 	va_end(args);
 	Serial.print(message);
+	log_buffer_write(message);
 }
 
 void platform_log_line(const char *message)
 {
 	Serial.println(message);
+	log_buffer_write(message);
+	log_buffer_write("\n");
 }
 
 uint32_t platform_millis(void)
@@ -84,8 +88,8 @@ bool board_init_gpio(void)
 	platform_pin_output(HB_LED);
 #endif
 #if DROPBOX_FEATURE_COILS
-	platform_pin_output(LED_A);
-	platform_pin_output(LED_B);
+	platform_pin_output(COIL_A);
+	platform_pin_output(COIL_B);
 #endif
 #if DROPBOX_FEATURE_ENCODER_SENSOR
 #if defined(ARDUINO_ARCH_RP2040)

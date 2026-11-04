@@ -6,26 +6,6 @@
 extern "C" {
 #endif
 
-#if DROPBOX_FEATURE_HEARTBEAT
-/** Toggle the heartbeat LED using non-blocking on/off intervals. */
-void hb_pattern(uint16_t on_ms, uint16_t off_ms);
-/** Blink the heartbeat LED a fixed number of times during startup. */
-void hb_blink(int times, int ms);
-#else
-inline void hb_pattern(uint16_t, uint16_t) {}
-inline void hb_blink(int, int) {}
-#endif
-
-#if DROPBOX_FEATURE_BCD_DISPLAY
-/** Configure the BCD decoder outputs and blank the display. */
-void bcd_init(void);
-/** Display a box number or blank the BCD decoder for invalid input. */
-void display_box_number(int box);
-#else
-inline void bcd_init(void) {}
-inline void display_box_number(int) {}
-#endif
-
 #if DROPBOX_FEATURE_COILS
 /** Energize one selected box-transition output. */
 void coil_pulse(uint8_t pin);

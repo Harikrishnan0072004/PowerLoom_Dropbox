@@ -407,6 +407,43 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
 .empty { padding: 38px 12px; text-align: center; color: var(--muted); font-size: .86rem; }
 .empty b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1rem; font-weight: 600; }
 
+/* Log viewer */
+.logbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.logstate { font-size: .7rem; font-weight: 700; letter-spacing: .07em; color: var(--ok); }
+.logstate.paused { color: var(--warn); }
+.logstate.offline { color: var(--err); }
+.logspacer { flex: 1; }
+.lbtn {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  font-size: .78rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+body[data-theme="dark"] .lbtn { background: #2c2c2e; }
+.logview {
+  margin: 0;
+  padding: 12px;
+  min-height: 55vh;
+  max-height: 62vh;
+  overflow: auto;
+  background: #0d1117;
+  color: #d7e3f4;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-overflow-scrolling: touch;
+}
+.logview:empty::before { content: "Waiting for log lines\2026"; color: #6b7a90; }
+
 .foot { max-width: 680px; margin: 0 auto; padding: 14px 16px 26px; color: var(--muted); font-size: .72rem; text-align: center; }
 
 @media (min-width: 720px) {
@@ -582,10 +619,14 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
       <button class="back" type="button" data-go="running">Running</button>
       <h2>Log</h2>
     </div>
-    <div class="empty">
-      <b>No events yet</b>
-      Event history will appear here.
+    <div class="logbar">
+      <span id="logstate" class="logstate">LIVE</span>
+      <span class="logspacer"></span>
+      <button id="logpause" class="lbtn" type="button" aria-pressed="false">Pause</button>
+      <button id="logclear" class="lbtn" type="button">Clear</button>
     </div>
+    <pre id="logview" class="logview" aria-live="polite" aria-label="Panel log"></pre>
+    <p class="note" id="lognote">Follows the panel log ring. Pause stops fetching but keeps this view.</p>
   </section>
 
   <footer class="foot">PowerLoom Drop Box · Wi-Fi setup and firmware update</footer>
@@ -688,6 +729,79 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
       setConn(false);
     });
   }
+
+  var logSince = 0;
+  var logPaused = false;
+  var logInflight = false;
+  var logLines = [];
+  var LOG_MAX_LINES = 8000;
+
+  function logSetState(text, cls) {
+    var el = $("logstate");
+    el.textContent = text;
+    el.className = "logstate" + (cls ? " " + cls : "");
+  }
+
+  function logAtBottom() {
+    var view = $("logview");
+    return view.scrollHeight - view.scrollTop - view.clientHeight < 48;
+  }
+
+  function logAppend(text) {
+    if (!text) return;
+    var view = $("logview");
+    var follow = logAtBottom();
+    var parts = text.split("\n");
+    if (parts.length && parts[parts.length - 1] === "") parts.pop();
+    if (!parts.length) return;
+    logLines = logLines.concat(parts);
+    if (logLines.length > LOG_MAX_LINES) {
+      logLines = logLines.slice(logLines.length - LOG_MAX_LINES);
+      view.textContent = logLines.join("\n") + "\n";
+    } else {
+      view.appendChild(document.createTextNode(parts.join("\n") + "\n"));
+    }
+    if (follow) view.scrollTop = view.scrollHeight;
+  }
+
+  function pollLogs() {
+    if (logPaused || logInflight || document.hidden ||
+        $("page-log").classList.contains("hidden"))
+      return;
+    logInflight = true;
+    var url = logSince > 0 ? "/logs?since=" + logSince : "/logs";
+    fetch(url, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error(String(r.status));
+      var seq = parseInt(r.headers.get("X-Log-Next") || "", 10);
+      if (seq > logSince) logSince = seq;
+      return r.text();
+    }).then(function (text) {
+      if (text.indexOf("No panel log ring") === 0) {
+        logSetState("NO RING", "offline");
+        $("lognote").textContent = text;
+        return;
+      }
+      logSetState("LIVE");
+      logAppend(text);
+    }).catch(function () {
+      logSetState("OFFLINE", "offline");
+    }).then(function () {
+      logInflight = false;
+    });
+  }
+
+  $("logpause").addEventListener("click", function () {
+    logPaused = !logPaused;
+    this.textContent = logPaused ? "Resume" : "Pause";
+    this.setAttribute("aria-pressed", logPaused ? "true" : "false");
+    logSetState(logPaused ? "PAUSED" : "LIVE", logPaused ? "paused" : "");
+    if (!logPaused) pollLogs();
+  });
+
+  $("logclear").addEventListener("click", function () {
+    logLines = [];
+    $("logview").textContent = "";
+  });
 
   var DESIGN_COLORS_DEFAULT = ["#e05252", "#e0a52c", "#3d7bd6", "#2fa36b"];
   var designBlocks = [];
@@ -825,6 +939,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
     }
     if (name === "current" || name === "new") loadDesign();
     if (name === "firmware" || name === "wifi") pollInfo();
+    if (name === "log") pollLogs();
     window.scrollTo(0, 0);
   }
 
@@ -991,6 +1106,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
   pollInfo();
   setInterval(pollStatus, 500);
   setInterval(pollInfo, 5000);
+  setInterval(pollLogs, 1500);
 })();
 </script>
 </body>

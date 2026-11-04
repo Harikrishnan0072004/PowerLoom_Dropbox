@@ -5,7 +5,8 @@
 
 #include "../../../include/features/connectivity/wifi_portal.h"
 #include "../../../include/features/display/lcd_driver.h"
-#include "../../../include/features/indicators/led_handling.h"
+#include "../../../include/features/coils/coil_handling.h"
+#include "../../../include/features/diagnostics/log_buffer.h"
 #if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_WIFI && DROPBOX_FEATURE_OTA
 
 #include <WiFi.h>
@@ -21,6 +22,7 @@
 #include "../../../include/features/connectivity/portal_html.h"
 #include "../../../include/dropbox_state.h"
 #include "../../../include/firmware_version.h"
+#include "../../../include/platform_api.h"
 
 
 #define WP_HOSTNAME        "tilt-loom"   // http://tilt-loom.local
@@ -29,6 +31,14 @@
 #define WP_RETRY_MS        30000         // while not joined: try the saved network again this often
 #define WP_CONFIRM_MS      60000         // a new firmware must run this long before it is marked good
 #define WP_TASK_STACK      32768
+
+// Setup access point (192.168.4.1) once the board has joined the saved network.
+// 1 = keep it running: direct access even when the router works.
+// 0 = shut it down while connected (lower radio current); it returns by itself
+//     when the connection is lost, so first-time setup still works.
+#ifndef DROPBOX_WIFI_AP_STAYS_ON
+#define DROPBOX_WIFI_AP_STAYS_ON 0
+#endif
 
 namespace {
 
@@ -145,7 +155,7 @@ static void confirm_firmware()
 	if (esp_ota_get_state_partition(running, &state) == ESP_OK &&
 	    state == ESP_OTA_IMG_PENDING_VERIFY) {
 		esp_ota_mark_app_valid_cancel_rollback();
-		Serial.printf("[OTA] new firmware confirmed (slot %s), rollback cancelled\n",
+		platform_log("[OTA] new firmware confirmed (slot %s), rollback cancelled\n",
 			      running->label);
 	}
 	refresh_firmware_info();
@@ -175,8 +185,16 @@ static void ap_start()
 	WiFi.mode(WIFI_AP_STA);
 	WiFi.softAP(apSsid, WP_AP_PASS);
 	apOn = true;
-	Serial.printf("[WiFi] AP on: %s  password: %s  http://%s\n",
+	platform_log("[WiFi] AP on: %s  password: %s  http://%s\n",
 		      apSsid, WP_AP_PASS, WiFi.softAPIP().toString().c_str());
+}
+
+static void ap_stop()
+{
+	if (!apOn)
+		return;
+	WiFi.softAPdisconnect(true);
+	apOn = false;
 }
 
 static String json_escape(const String &s)
@@ -236,7 +254,7 @@ static void handle_save()
 	p.putString("ssid", ssid);
 	p.putString("pass", pass);
 	p.end();
-	Serial.printf("[WiFi] new network saved: %s, restarting\n", ssid.c_str());
+	platform_log("[WiFi] new network saved: %s, restarting\n", ssid.c_str());
 
 	server.send(200, "text/plain",
 		    "Saved. Panel restarts now and joins " + ssid + ".");
@@ -554,7 +572,7 @@ static void ota_fail(const String &why)
 	otaStarted = false;
 	otaFailed = true;
 	otaError = why;
-	Serial.printf("[OTA] FAILED: %s\n", why.c_str());
+	platform_log("[OTA] FAILED: %s\n", why.c_str());
 }
 
 static bool ota_header_ok(const uint8_t *buf, size_t len)
@@ -579,7 +597,7 @@ static void handle_upload_chunk()
 	case UPLOAD_FILE_START:
 		otaStarted = otaFailed = otaDone = false;
 		otaError = "";
-		Serial.printf("[OTA] upload started: %s\n", up.filename.c_str());
+		platform_log("[OTA] upload started: %s\n", up.filename.c_str());
 		break;
 
 	case UPLOAD_FILE_WRITE:
@@ -608,7 +626,7 @@ static void handle_upload_chunk()
 		if (Update.end(true)) {
 			otaDone = true;
 			otaStarted = false;
-			Serial.printf("[OTA] %u bytes written and verified\n",
+			platform_log("[OTA] %u bytes written and verified\n",
 				      (unsigned)up.totalSize);
 		} else {
 			ota_fail(Update.errorString());
@@ -626,7 +644,7 @@ static void handle_upload_done()
 	server.sendHeader("Connection", "close");
 	if (otaDone && !otaFailed) {
 		server.send(200, "text/plain", "OK");
-		Serial.println("[OTA] restarting into the new firmware");
+		platform_log_line("[OTA] restarting into the new firmware");
 		Serial.flush();
 		coil_release_active();
 		for (int n = 3; n > 0; n--) {
@@ -648,15 +666,46 @@ static void handle_upload_done()
 static void handle_panel_logs()
 {
 	server.sendHeader("Cache-Control", "no-store");
-	server.send(200, "text/plain; charset=utf-8",
-		    "No panel log ring in this build.");
+	if (!log_buffer_ready()) {
+		server.send(200, "text/plain; charset=utf-8",
+			    "No panel log ring in this build.");
+		return;
+	}
+
+	uint32_t since = log_buffer_first_seq();
+	if (server.hasArg("since"))
+		since = (uint32_t)strtoul(server.arg("since").c_str(), nullptr, 10);
+
+	const size_t chunk = 4096;
+	char *buf = (char *)malloc(chunk);
+	if (buf == nullptr) {
+		server.send(503, "text/plain", "log buffer busy");
+		return;
+	}
+
+	server.sendHeader("X-Log-Next", String(log_buffer_next_seq()));
+	server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+	server.send(200, "text/plain; charset=utf-8", "");
+
+	uint32_t next = since;
+	for (;;) {
+		uint32_t read_next = next;
+		const size_t n = log_buffer_read(next, buf, chunk, &read_next);
+		if (n == 0 || read_next == next || !server.client().connected())
+			break;
+		server.sendContent(buf, n);
+		next = read_next;
+		delay(1); // feed the core-0 idle task while streaming a large ring
+	}
+	server.sendContent("");
+	free(buf);
 }
 
 } // namespace
 
 static void portal_task(void *)
 {
-	Serial.printf("[WiFi] heap free: %u, psram free: %u (task start)\n",
+	platform_log("[WiFi] heap free: %u, psram free: %u (task start)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	refresh_firmware_info();
 	Preferences p;
@@ -679,30 +728,30 @@ static void portal_task(void *)
 
 	WiFi.setTxPower(WIFI_POWER_8_5dBm);
 	ap_start();
-	Serial.printf("[WiFi] heap free: %u, psram free: %u (after AP start)\n",
+	platform_log("[WiFi] heap free: %u, psram free: %u (after AP start)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	if (savedSsid.length()) {
-		Serial.printf("[WiFi] connecting to %s (DHCP)...\n", savedSsid.c_str());
+		platform_log("[WiFi] connecting to %s (DHCP)...\n", savedSsid.c_str());
 		WiFi.begin(savedSsid.c_str(), savedPass.c_str());
 		uint32_t t0 = millis();
 		while (WiFi.status() != WL_CONNECTED &&
 		       millis() - t0 < WP_CONNECT_MS)
 			vTaskDelay(pdMS_TO_TICKS(100));
 		if (WiFi.status() != WL_CONNECTED) {
-			Serial.printf("[WiFi] could not join %s (reason %u)\n",
+			platform_log("[WiFi] could not join %s (reason %u)\n",
 				      savedSsid.c_str(), lastDisconnectReason);
 			captive_start();
 		}
 	} else {
-		Serial.println("[WiFi] no saved network");
+		platform_log_line("[WiFi] no saved network");
 		captive_start();
 	}
-	Serial.printf("[WiFi] heap free: %u, psram free: %u (after captive)\n",
+	platform_log("[WiFi] heap free: %u, psram free: %u (after captive)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	// mDNS disabled: the ESP-IDF mDNS task busy-loops on CPU0 (priority 1) and
 	// starves the idle task, tripping the 5s task watchdog. Use the AP IP instead.
-	Serial.printf("[WiFi] heap free: %u, psram free: %u (after MDNS)\n",
+	platform_log("[WiFi] heap free: %u, psram free: %u (after MDNS)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	server.on("/", HTTP_GET, []() { server.send(200, "text/html", PORTAL_HTML); });
@@ -723,7 +772,7 @@ static void portal_task(void *)
 	yield();
 	vTaskDelay(pdMS_TO_TICKS(500));
 	server.begin();
-	Serial.printf("[WiFi] heap free: %u, psram free: %u (after server.begin)\n",
+	platform_log("[WiFi] heap free: %u, psram free: %u (after server.begin)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	bool wasConnected = false, confirmed = false;
@@ -741,22 +790,29 @@ static void portal_task(void *)
 			if (connected && !wasConnected) {
 				char build[sizeof(((wifi_portal_firmware_t *)0)->build)];
 				running_firmware_build(build, sizeof build);
-				Serial.printf("[WiFi] connected to %s, IP %s, http://%s.local\n",
+				platform_log("[WiFi] connected to %s, IP %s, http://%s.local\n",
 					      WiFi.SSID().c_str(),
 					      WiFi.localIP().toString().c_str(), WP_HOSTNAME);
-				Serial.printf("[WiFi] firmware build %s, slot %s, signal %d dBm\n",
+				platform_log("[WiFi] firmware build %s, slot %s, signal %d dBm\n",
 					      build, esp_ota_get_running_partition()->label,
 					      WiFi.RSSI());
-				Serial.println("[WiFi] AP stays on, setup redirect off");
+#if DROPBOX_WIFI_AP_STAYS_ON
+				platform_log_line("[WiFi] AP stays on, setup redirect off");
+#else
+				ap_stop();
+				platform_log_line(
+				    "[WiFi] AP off while connected, setup redirect off");
+#endif
 				captive_stop();
 			} else if (!connected && wasConnected) {
-				Serial.println("[WiFi] connection lost, reconnecting...");
+				platform_log_line("[WiFi] connection lost, reconnecting...");
+				ap_start();
 				captive_start();
 			}
 			if (!connected) {
 				if (savedSsid.length() && now - lastRetry >= WP_RETRY_MS) {
 					lastRetry = now;
-					Serial.printf("[WiFi] retry %s (last reason %u)\n",
+					platform_log("[WiFi] retry %s (last reason %u)\n",
 						      savedSsid.c_str(), lastDisconnectReason);
 					WiFi.disconnect();
 					WiFi.begin(savedSsid.c_str(), savedPass.c_str());

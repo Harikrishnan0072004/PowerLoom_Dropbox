@@ -12,8 +12,8 @@
 
 #define SAFETY_SWITCH 19
 #define ENCODER_SWITCH 18
-#define LED_A 14
-#define LED_B 15
+#define COIL_A 14
+#define COIL_B 15
 #define HB_LED 25
 
 #define I2C_SDA 6
