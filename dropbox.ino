@@ -20,7 +20,6 @@
 #include "include/features/connectivity/ota.h"
 #include "include/features/connectivity/wifi_portal.h"
 #include "include/features/diagnostics/log_buffer.h"
-#include "include/boot_banner.h"
 #include "include/firmware_version.h"
 #include "include/platform_api.h"
 #include "include/features/diagnostics/log_serial.h"
@@ -249,13 +248,10 @@ void design_print_serial()
 /** Display and log an operator input error for a short interval. */
 void ui_error(const char *msg)
 {
-	lcd_cursor_hide();
-	lcd_print_line(LCD_ROW_ERROR, msg);
+	lcd_show_error(msg);
 	Serial.printf("[INPUT REJECTED] %s\n", msg);
 	delay(900);
 }
-
-enum EntryStage { ASK_BOX, ASK_PICKS };
 
 /** Numeric value of the typed digits (blank field reads as 0). */
 static int design_field_value(const char field[4])
@@ -294,34 +290,29 @@ static void design_field_set(char field[4], int value)
 		field[i] = i < len ? tmp[i] : ' ';
 }
 
-/** Put back the digits typed for the newest block before browsing. */
-static void design_field_restore(char field[4], uint8_t *cursor,
-				 const char pending[4], uint8_t pending_cursor,
-				 bool valid)
+/** Fill one line of the design window. */
+static void design_row_fill(LcdDesignRow *row, int block, int box,
+			    const char picks[4])
 {
-	if (valid) {
-		for (int i = 0; i < 4; i++)
-			field[i] = pending[i];
-		*cursor = pending_cursor;
-	} else {
-		design_field_clear(field);
-		*cursor = 0;
-	}
+	row->block = block;
+	row->box = box;
+	for (int i = 0; i < 4; i++)
+		row->picks[i] = picks[i];
 }
 
 /** Collect a replacement pattern from the operator and save it. */
 void program_design()
 {
-	EntryStage stage = ASK_BOX;
+	int view = -1;          /* -1 = working block, else reviewed index */
 	int new_box = 0;
-	int edit_index = -1;
 	int edit_box = 0;
-	bool box_focus = false;
+	bool box_focus = true;
 	char field[4] = {' ', ' ', ' ', ' '};
 	uint8_t cursor = 0;
 	char pending[4] = {' ', ' ', ' ', ' '};
+	int pending_box = 0;
 	uint8_t pending_cursor = 0;
-	bool pending_valid = false;
+	bool pending_focus = true;
 	bool dirty = true;
 	char line[LCD_COLS + 1];
 
@@ -339,11 +330,50 @@ void program_design()
 
 	while (true) {
 		if (dirty) {
-			lcd_show_design_entry(
-			    edit_index >= 0 ? edit_index + 1 : spec_count + 1,
-			    edit_index >= 0 ? edit_box : new_box,
-			    design_total_picks(), stage == ASK_BOX, field,
-			    cursor, box_focus);
+			LcdDesignRow above_row, below_row;
+			const LcdDesignRow *above = NULL;
+			const LcdDesignRow *below = NULL;
+			uint8_t cursor_line = 0;
+
+			if (spec_count == 0) {
+				design_row_fill(&above_row, spec_count + 1,
+						new_box, field);
+				above = &above_row;
+			} else if (view < 0) {
+				char stored[4];
+
+				design_field_set(
+				    stored, design_spec[spec_count - 1].picks);
+				design_row_fill(&above_row, spec_count,
+						design_spec[spec_count - 1].box,
+						stored);
+				design_row_fill(&below_row, spec_count + 1,
+						new_box, field);
+				above = &above_row;
+				below = &below_row;
+				cursor_line = 1;
+			} else {
+				design_row_fill(&above_row, view + 1, edit_box,
+						field);
+				above = &above_row;
+				if (view + 1 < spec_count) {
+					char stored[4];
+
+					design_field_set(
+					    stored,
+					    design_spec[view + 1].picks);
+					design_row_fill(
+					    &below_row, view + 2,
+					    design_spec[view + 1].box, stored);
+				} else {
+					design_row_fill(&below_row,
+							spec_count + 1,
+							pending_box, pending);
+				}
+				below = &below_row;
+			}
+			lcd_show_design_rows(above, below, cursor_line,
+					     box_focus, cursor);
 			dirty = false;
 		}
 
@@ -353,111 +383,94 @@ void program_design()
 			continue;
 		}
 
-		if (stage == ASK_BOX) {
+		if (box_focus) {
 			if (k >= '1' && k <= '4') {
-				new_box = k - '0';
-				design_field_clear(field);
-				cursor = 0;
-				stage = ASK_PICKS;
-				dirty = true;
-			} else if (k == '#') {
-				if (spec_count == 0) {
-					ui_error("EMPTY - add a block");
-					dirty = true;
-				} else
-					break;
-			} else if (k == 'L') {
-				if (spec_count > 0) {
-					edit_index = spec_count - 1;
-					edit_box = design_spec[edit_index].box;
-					design_field_set(
-					    field, design_spec[edit_index].picks);
-					cursor = 0;
-					box_focus = true;
-					stage = ASK_PICKS;
-					dirty = true;
-				}
-			} else if (k == '*') {
-				spec_count = previous_count;
-				for (int i = 0; i < spec_count; i++)
-					design_spec[i] = previous_spec[i];
-				Serial.println("[PROGRAM MODE] cancelled -- "
-					       "previous design kept");
-				lcd_print_line(0, "CANCELLED");
-				lcd_print_line(1, "Previous design kept");
-				lcd_print_line(2, "");
-				lcd_print_line(3, "");
-				delay(900);
-				return;
-			} else {
-				ui_error("BOX must be 1-4");
-				dirty = true;
-			}
-		} else if (box_focus) {
-			if (k >= '1' && k <= '4') {
-				if (edit_index >= 0)
+				if (view >= 0)
 					edit_box = k - '0';
 				else
 					new_box = k - '0';
+				box_focus = false;
+				cursor = 0;
 				dirty = true;
-			} else if (k == 'R') {
-				if (edit_index < 0) {
+			} else if (k == '#') {
+				if (view >= 0) {
 					box_focus = false;
-				} else if (edit_index + 1 < spec_count) {
-					edit_index++;
-					edit_box = design_spec[edit_index].box;
-					design_field_set(
-					    field, design_spec[edit_index].picks);
 					cursor = 0;
+					dirty = true;
+				} else if (spec_count == 0) {
+					ui_error("EMPTY - add a block");
+					dirty = true;
 				} else {
-					edit_index = -1;
-					box_focus = false;
-					design_field_restore(field, &cursor, pending,
-							     pending_cursor,
-							     pending_valid);
-					if (!pending_valid)
-						stage = ASK_BOX;
-					pending_valid = false;
+					break;
 				}
-				dirty = true;
 			} else if (k == 'L') {
-				int prev = (edit_index >= 0 ? edit_index
-							    : spec_count) -
-					   1;
+				int prev = (view >= 0 ? view : spec_count) - 1;
+
 				if (prev >= 0) {
-					if (edit_index < 0) {
+					if (view < 0) {
+						pending_box = new_box;
+						pending_cursor = cursor;
+						pending_focus = box_focus;
 						for (int i = 0; i < 4; i++)
 							pending[i] = field[i];
-						pending_cursor = cursor;
-						pending_valid = true;
 					}
-					edit_index = prev;
-					edit_box = design_spec[prev].box;
+					view = prev;
+					edit_box = design_spec[view].box;
 					design_field_set(
-					    field, design_spec[prev].picks);
+					    field, design_spec[view].picks);
+					uint8_t end = design_field_end(field);
+
+					cursor = end > 0 ? end - 1 : 0;
+					box_focus = false;
+					dirty = true;
+				}
+			} else if (k == 'R') {
+				if (view >= 0) {
+					if (view + 1 < spec_count) {
+						uint8_t end;
+
+						view++;
+						edit_box =
+						    design_spec[view].box;
+						design_field_set(
+						    field,
+						    design_spec[view].picks);
+						end = design_field_end(field);
+						cursor = end > 0 ? end - 1 : 0;
+						box_focus = false;
+					} else {
+						view = -1;
+						new_box = pending_box;
+						cursor = pending_cursor;
+						box_focus = pending_focus;
+						for (int i = 0; i < 4; i++)
+							field[i] = pending[i];
+					}
+					dirty = true;
+				} else {
+					box_focus = false;
 					cursor = 0;
 					dirty = true;
 				}
-			} else if (k == '#') {
-				box_focus = false;
-				dirty = true;
 			} else if (k == '*') {
-				if (design_field_end(field) > 0) {
-					design_field_clear(field);
-					cursor = 0;
-				} else if (edit_index >= 0) {
-					edit_index = -1;
-					design_field_restore(field, &cursor, pending,
-							     pending_cursor,
-							     pending_valid);
-					if (!pending_valid)
-						stage = ASK_BOX;
-					pending_valid = false;
+				if (view >= 0) {
+					view = -1;
+					new_box = pending_box;
+					cursor = pending_cursor;
+					box_focus = pending_focus;
+					for (int i = 0; i < 4; i++)
+						field[i] = pending[i];
 				} else {
-					stage = ASK_BOX;
+					spec_count = previous_count;
+					for (int i = 0; i < spec_count; i++)
+						design_spec[i] = previous_spec[i];
+					Serial.println(
+					    "[PROGRAM MODE] cancelled -- "
+					    "previous design kept");
+					lcd_show_design_cancelled();
+					delay(900);
+					return;
 				}
-				box_focus = false;
-				lcd_cursor_hide();
 				dirty = true;
 			} else if (k >= '0' && k <= '9') {
 				ui_error("BOX must be 1-4");
@@ -477,14 +490,37 @@ void program_design()
 				dirty = true;
 			} else if (k == 'R') {
 				uint8_t end = design_field_end(field);
-				if (cursor < (end < 3 ? end : 3))
+
+				if (cursor + 1 < end && cursor < 3) {
 					cursor++;
-				dirty = true;
+					dirty = true;
+				} else if (view >= 0) {
+					if (view + 1 < spec_count) {
+						view++;
+						edit_box =
+						    design_spec[view].box;
+						design_field_set(
+						    field,
+						    design_spec[view].picks);
+						end = design_field_end(field);
+						cursor = end > 0 ? end - 1 : 0;
+						box_focus = false;
+					} else {
+						view = -1;
+						new_box = pending_box;
+						cursor = pending_cursor;
+						box_focus = pending_focus;
+						for (int i = 0; i < 4; i++)
+							field[i] = pending[i];
+					}
+					dirty = true;
+				}
 			} else if (k == '#') {
 				int picks = design_field_value(field);
-				int stored = edit_index >= 0
-						 ? design_spec[edit_index].picks
+				int stored = view >= 0
+						 ? design_spec[view].picks
 						 : 0;
+
 				if (picks == 0) {
 					ui_error("Picks must be > 0");
 				} else if (picks > MAX_PICKS_PER_BLOCK) {
@@ -492,7 +528,7 @@ void program_design()
 						 "Max %d picks",
 						 MAX_PICKS_PER_BLOCK);
 					ui_error(line);
-				} else if (edit_index < 0 &&
+				} else if (view < 0 &&
 					   spec_count >= MAX_BLOCKS) {
 					ui_error("Block limit reached");
 				} else if (design_total_picks() - stored + picks >
@@ -501,20 +537,18 @@ void program_design()
 						 "Over %d pick limit",
 						 MAX_PICKS_TOTAL);
 					ui_error(line);
-				} else if (edit_index >= 0) {
-					design_spec[edit_index].box = edit_box;
-					design_spec[edit_index].picks = picks;
+				} else if (view >= 0) {
+					design_spec[view].box = edit_box;
+					design_spec[view].picks = picks;
 					Serial.printf(
 					    "  updated Blk %2d : BOX %d x %d\n",
-					    edit_index + 1, edit_box, picks);
-					edit_index = -1;
-					design_field_restore(field, &cursor, pending,
-							     pending_cursor,
-							     pending_valid);
-					if (!pending_valid)
-						stage = ASK_BOX;
-					pending_valid = false;
-					lcd_cursor_hide();
+					    view + 1, edit_box, picks);
+					view = -1;
+					new_box = pending_box;
+					cursor = pending_cursor;
+					box_focus = pending_focus;
+					for (int i = 0; i < 4; i++)
+						field[i] = pending[i];
 				} else {
 					design_spec[spec_count].box = new_box;
 					design_spec[spec_count].picks = picks;
@@ -524,27 +558,23 @@ void program_design()
 					    spec_count, new_box, picks);
 					design_field_clear(field);
 					cursor = 0;
-					pending_valid = false;
-					stage = ASK_BOX;
-					lcd_cursor_hide();
+					new_box = 0;
+					box_focus = true;
 				}
 				dirty = true;
 			} else if (k == '*') {
 				if (design_field_end(field) > 0) {
 					design_field_clear(field);
 					cursor = 0;
-				} else if (edit_index >= 0) {
-					edit_index = -1;
-					design_field_restore(field, &cursor, pending,
-							     pending_cursor,
-							     pending_valid);
-					if (!pending_valid)
-						stage = ASK_BOX;
-					pending_valid = false;
-					lcd_cursor_hide();
+				} else if (view >= 0) {
+					view = -1;
+					new_box = pending_box;
+					cursor = pending_cursor;
+					box_focus = pending_focus;
+					for (int i = 0; i < 4; i++)
+						field[i] = pending[i];
 				} else {
-					stage = ASK_BOX;
-					lcd_cursor_hide();
+					box_focus = true;
 				}
 				dirty = true;
 			}
@@ -554,12 +584,7 @@ void program_design()
 	lcd_cursor_hide();
 	design_print_serial();
 	bool saved = design_save_flash();
-	lcd_print_line(0, "DESIGN LOADED");
-	snprintf(line, sizeof(line), "B%d  P%d", spec_count,
-		 design_total_picks());
-	lcd_print_line(1, line);
-	lcd_print_line(2, "");
-	lcd_print_line(3, "");
+	lcd_show_design_loaded(spec_count, design_total_picks());
 	if (!saved)
 		ui_error("FLASH SAVE FAILED");
 	delay(1500);
@@ -568,7 +593,6 @@ void program_design()
 /** Show the active design two blocks at a time until the operator exits. */
 void design_view()
 {
-	char line[LCD_COLS + 1];
 	int page = 0;
 	int page_count = (spec_count + 1) / 2;
 	if (page_count < 1)
@@ -577,31 +601,14 @@ void design_view()
 
 	while (true) {
 		if (dirty) {
-			int first = page * 2;
-			if (first < spec_count) {
-				snprintf(line, sizeof(line),
-					 "B%02d Box%d x %3d", first + 1,
-					 design_spec[first].box,
-					 design_spec[first].picks);
-				lcd_print_line(0, line);
-			} else {
-				lcd_print_line(0, "");
-			}
-
-			if (first + 1 < spec_count) {
-				snprintf(line, sizeof(line),
-					 "B%02d Box%d x %3d", first + 2,
-					 design_spec[first + 1].box,
-					 design_spec[first + 1].picks);
-				lcd_print_line(1, line);
-			} else {
-				lcd_print_line(1, "");
-			}
-
-			snprintf(line, sizeof(line), "Pg %d/%d B<< A>> ESC",
-				 page + 1, page_count);
-			lcd_print_line(2, line);
-			lcd_print_line(3, "");
+			const int first = page * 2;
+			const PatternBlock *block1 =
+			    first < spec_count ? &design_spec[first] : NULL;
+			const PatternBlock *block2 =
+			    first + 1 < spec_count ? &design_spec[first + 1]
+						   : NULL;
+			lcd_show_design_page(block1, first + 1, block2,
+					     first + 2, page + 1, page_count);
 			dirty = false;
 		}
 
@@ -671,28 +678,9 @@ bool loom_idle(void)
 
 static uint32_t designNoticeUntilMs = 0;
 
-static void lcd_center_line(uint8_t row, const char *text)
-{
-	const int len = strlen(text);
-	int pad = (LCD_COLS - len) / 2;
-	if (pad < 0)
-		pad = 0;
-	char line[LCD_COLS + 1];
-	memset(line, ' ', LCD_COLS);
-	line[LCD_COLS] = '\0';
-	if (len > LCD_COLS - pad)
-		memcpy(line + pad, text, (size_t)(LCD_COLS - pad));
-	else
-		memcpy(line + pad, text, (size_t)len);
-	lcd_print_line(row, line);
-}
-
 static void design_show_notice(bool saved)
 {
-	lcd_center_line(0, "");
-	lcd_center_line(1, saved ? "\x01 DESIGN SAVED" : "DESIGN APPLIED");
-	lcd_center_line(2, saved ? "Stored in flash" : "RAM only - no flash");
-	lcd_center_line(3, "");
+	lcd_show_notice(saved);
 	designNoticeUntilMs = millis() + 2000;
 }
 
@@ -842,14 +830,7 @@ void run_menu()
 		char k = (char)('1' + choice);
 #else
 		if (dirty) {
-			lcd_print_line(0, "1 Current design");
-			lcd_print_line(1, "2 New design");
-#if DROPBOX_FEATURE_OTA
-			lcd_print_line(2, "3 OTA update  ESC");
-#else
-			lcd_print_line(2, "3 (soon)    ESC");
-#endif
-			lcd_print_line(3, "");
+			lcd_show_menu(DROPBOX_FEATURE_OTA);
 			dirty = false;
 		}
 
@@ -869,8 +850,7 @@ void run_menu()
 		} else if (k == '2') {
 			program_design();
 			if (!decompress_pattern()) {
-				lcd_print_line(0, "DESIGN ERROR");
-				lcd_print_line(1, "Using default");
+				lcd_show_design_error("Using default");
 				delay(1200);
 				design_load_default();
 				decompress_pattern();
@@ -889,10 +869,7 @@ void run_menu()
 			return;
 		} else if (k == '3') {
 #if DROPBOX_FEATURE_OTA
-			lcd_print_line(0, "Stop machine");
-			lcd_print_line(1, "A=confirm");
-			lcd_print_line(2, "ESC");
-			lcd_print_line(3, "");
+			lcd_show_ota_screen(LCD_OTA_CONFIRM);
 			char confirm = keypad_wait_key();
 			if (confirm == 'A') {
 				coil_release_active();
@@ -900,24 +877,15 @@ void run_menu()
 				Serial.printf("[OTA] heap free: %u, psram free: %u (before portal)\n",
 					      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 #endif
-				lcd_print_line(0, "Starting portal");
-				lcd_print_line(1, "Keep machine stopped");
-				lcd_print_line(2, "");
-				lcd_print_line(3, "Please wait...");
+				lcd_show_ota_screen(LCD_OTA_PORTAL_STARTING);
 				if (!wifi_portal_start()) {
 					Serial.println(
 					    "[Wi-Fi] Could not start the setup portal task");
-					lcd_print_line(0, "WI-FI PORTAL");
-					lcd_print_line(1, "Could not start");
-					lcd_print_line(2, "");
-					lcd_print_line(3, "ESC");
+					lcd_show_ota_screen(LCD_OTA_PORTAL_FAILED);
 					keypad_wait_key();
 				} else {
 					vTaskDelay(pdMS_TO_TICKS(3000));
-					lcd_print_line(0, "PORTAL STARTED");
-					lcd_print_line(1, "AP: TilT-Loom-XXXX");
-					lcd_print_line(2, "http://tilt-loom.local");
-					lcd_print_line(3, "ESC");
+					lcd_show_ota_screen(LCD_OTA_PORTAL_STARTED);
 					keypad_wait_key();
 				}
 				dirty = true;
@@ -1100,14 +1068,7 @@ void setup()
 	hb_blink(3, 120);
 	bcd_init();
 	lcd_init();
-#if DROPBOX_FEATURE_LCD
-	lcd_center_line(LCD_ROW_BANNER, DROPBOX_BOOTUP_BANNER);
-	char version_line[24];
-	snprintf(version_line, sizeof(version_line), "Dropbox %s",
-		 DROPBOX_FIRMWARE_VERSION);
-	lcd_center_line(LCD_ROW_VERSION, version_line);
-	delay(2000);
-#endif
+	lcd_show_boot();
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 	#if !DROPBOX_FEATURE_LCD
 		if (!board_i2c_init()) {
@@ -1116,17 +1077,12 @@ void setup()
 	#endif
 	i2c_scan();
 const EepromSelfTestResult eeprom_result = eeprom_self_test();
-		#if DROPBOX_FEATURE_LCD
-         lcd_clear();
-		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED) {
-			lcd_print_line(0, "EEprom Failed");
-		} else if (eeprom_result == EEPROM_SELF_TEST_READ_FAILED) {
-			lcd_print_line(0, "EEprom read failed");
-		} else {
-			lcd_print_line(0, "EEprom OK");
-		}
-		delay(2000);
-		#endif
+		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED)
+			lcd_show_boot_status("EEprom Failed");
+		else if (eeprom_result == EEPROM_SELF_TEST_READ_FAILED)
+			lcd_show_boot_status("EEprom read failed");
+		else
+			lcd_show_boot_status("EEprom OK");
 #endif
 #if DROPBOX_OTA_PORTAL_ON_BOOT && DROPBOX_FEATURE_OTA && \
     defined(ARDUINO_ARCH_ESP32)
@@ -1175,8 +1131,7 @@ const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	}
 
 	if (!decompress_pattern()) {
-		lcd_print_line(0, "DESIGN ERROR");
-		lcd_print_line(1, "Empty or too long");
+		lcd_show_design_error("Empty or too long");
 		Serial.println("[FATAL] Design invalid. Halting.");
 		while (true) {
 		}
@@ -1228,17 +1183,13 @@ box_set = shuttle_pattern[current_pick_index];
 Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
 	      total_picks, shuttle_pattern[current_pick_index]);
 
-#if DROPBOX_FEATURE_LCD
 if (eeprom_read_failed) {
-    lcd_print_line(0, "EEprom read failed");
-    delay(2000);
+    lcd_show_status_line("EEprom read failed");
     update_outputs(current_pick_index);
 } else if (no_saved_position) {
-    lcd_print_line(0, "No last Memory");
-    delay(2000);
+    lcd_show_status_line("No last Memory");
     update_outputs(current_pick_index);
 }
-#endif
 	ms_per_degree =
 	    (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
 	if (ms_per_degree < 1)
@@ -1421,15 +1372,13 @@ if (!ota_confirmed &&
     if (ota_confirm_boot()) {
         ota_confirmed = true;
         Serial.println("[OTA] Image confirmed; rollback cancelled");
-        lcd_print_line(0, "OTA CONFIRMED");
-        lcd_print_line(1, "Rollback cancelled");
+        lcd_show_ota_result(true);
        ota_confirm_message = true;
 		ota_confirm_message_at = millis();
     } else {
         ota_confirmed = true;
         Serial.println("[OTA] Could not confirm the running image");
-        lcd_print_line(0, "OTA CONFIRM FAILED");
-        lcd_print_line(1, "Image still pending");
+        lcd_show_ota_result(false);
     }
 }
 	if (ota_confirm_message &&

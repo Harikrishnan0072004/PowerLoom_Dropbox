@@ -215,6 +215,141 @@ void lcd_show_firmware_updated(void)
 	lcd_print_line(1, "Confirming 60s");
 }
 
+/* Compose one LCD_COLS-wide row with the text centred. */
+static void lcd16_center_line(uint8_t row, const char *text)
+{
+	const int len = (int)strlen(text);
+	int pad = (LCD_COLS - len) / 2;
+	if (pad < 0)
+		pad = 0;
+
+	char line[LCD_COLS + 1];
+	memset(line, ' ', LCD_COLS);
+	line[LCD_COLS] = '\0';
+	if (len > LCD_COLS - pad)
+		memcpy(line + pad, text, (size_t)(LCD_COLS - pad));
+	else
+		memcpy(line + pad, text, (size_t)len);
+	lcd_print_line(row, line);
+}
+
+void lcd_show_boot(void)
+{
+	char version_line[24];
+
+	lcd16_center_line(LCD_ROW_BANNER, DROPBOX_BOOTUP_BANNER);
+	snprintf(version_line, sizeof(version_line), "Dropbox %s",
+		 DROPBOX_FIRMWARE_VERSION);
+	lcd16_center_line(LCD_ROW_VERSION, version_line);
+	platform_delay(2000);
+}
+
+void lcd_show_boot_status(const char *msg)
+{
+	lcd_clear();
+	lcd_print_line(0, msg);
+	platform_delay(2000);
+}
+
+void lcd_show_status_line(const char *msg)
+{
+	lcd_print_line(0, msg);
+	platform_delay(2000);
+}
+
+void lcd_show_error(const char *msg)
+{
+	lcd_cursor_hide();
+	lcd_print_line(LCD_ROW_ERROR, msg);
+}
+
+void lcd_show_design_loaded(int blocks, int picks)
+{
+	char line[LCD_COLS + 1];
+
+	lcd_print_line(0, "DESIGN LOADED");
+	snprintf(line, sizeof(line), "B%d  P%d", blocks, picks);
+	lcd_print_line(1, line);
+}
+
+void lcd_show_design_cancelled(void)
+{
+	lcd_print_line(0, "CANCELLED");
+	lcd_print_line(1, "Previous design kept");
+}
+
+void lcd_show_design_page(const PatternBlock *block1, int number1,
+			  const PatternBlock *block2, int number2,
+			  int page, int page_count)
+{
+	char line[LCD_COLS + 1];
+
+	if (block1 != NULL) {
+		snprintf(line, sizeof(line), "B%02d Box%d x %3d", number1,
+			 block1->box, (int)block1->picks);
+		lcd_print_line(0, line);
+	} else {
+		lcd_print_line(0, "");
+	}
+
+	if (block2 != NULL) {
+		snprintf(line, sizeof(line), "B%02d Box%d x %3d", number2,
+			 block2->box, (int)block2->picks);
+		lcd_print_line(1, line);
+	} else {
+		lcd_print_line(1, "");
+	}
+
+	snprintf(line, sizeof(line), "Pg %d/%d B<< A>>", page, page_count);
+	lcd_print_line(2, line);
+	lcd_print_line(3, "");
+}
+
+void lcd_show_design_error(const char *detail)
+{
+	lcd_print_line(0, "DESIGN ERROR");
+	lcd_print_line(1, detail);
+}
+
+void lcd_show_ota_screen(LcdOtaScreen screen)
+{
+	switch (screen) {
+	case LCD_OTA_CONFIRM:
+		lcd_print_line(0, "Stop machine");
+		lcd_print_line(1, "A=confirm");
+		break;
+	case LCD_OTA_PORTAL_STARTING:
+		lcd_print_line(0, "Starting portal");
+		lcd_print_line(1, "Keep machine stopped");
+		break;
+	case LCD_OTA_PORTAL_FAILED:
+		lcd_print_line(0, "WI-FI PORTAL");
+		lcd_print_line(1, "Could not start");
+		break;
+	case LCD_OTA_PORTAL_STARTED:
+		lcd_print_line(0, "PORTAL STARTED");
+		lcd_print_line(1, "AP: TilT-Loom-XXXX");
+		break;
+	}
+}
+
+void lcd_show_ota_result(bool confirmed)
+{
+	if (confirmed) {
+		lcd_print_line(0, "OTA CONFIRMED");
+		lcd_print_line(1, "Rollback cancelled");
+	} else {
+		lcd_print_line(0, "OTA CONFIRM FAILED");
+		lcd_print_line(1, "Image still pending");
+	}
+}
+
+void lcd_show_notice(bool saved)
+{
+	lcd16_center_line(0, "");
+	lcd16_center_line(1, saved ? "\x01 DESIGN SAVED" : "DESIGN APPLIED");
+}
+
 void lcd_cursor_show(uint8_t col, uint8_t row)
 {
 	lcd_set_cursor(col, row);
@@ -226,35 +361,44 @@ void lcd_cursor_hide(void)
 	lcd_command(0x0C);  // Display ON, cursor OFF
 }
 
-void lcd_show_design_entry(int block, int box, int total, bool asking_box,
-			   const char field[4], uint8_t cursor, bool box_focus)
+static void lcd16_design_line(uint8_t row, const LcdDesignRow *r)
 {
 	char line[LCD_COLS + 1];
 
-	if (asking_box) {
-		snprintf(line, sizeof(line), "BLK%d BOX? T%04d", block, total);
-		lcd_print_line(0, line);
-		lcd_print_line(1, "OK  ESC");
-		/* Blink in the blank right after "BOX?" where the digit goes. */
-		uint8_t digits = 1;
-		for (int v = block; v >= 10; v /= 10)
-			digits++;
-		lcd_cursor_show((uint8_t)(8 + digits), 0);
+	if (r == NULL) {
+		lcd_print_line(row, "");
 		return;
 	}
 
-	snprintf(line, sizeof(line), "BLK%d BOX%d T%04d", block, box, total);
-	lcd_print_line(0, line);
-	snprintf(line, sizeof(line), "PICK [%.4s] OK", field);
-	lcd_print_line(1, line);
+	const char box =
+	    r->box >= 1 && r->box <= 4 ? (char)('0' + r->box) : '_';
+	snprintf(line, sizeof(line), "BK%d BOX%c[%.4s]", r->block, box,
+		 r->picks);
+	lcd_print_line(row, line);
+}
 
-	if (box_focus) {
-		uint8_t digits = 1;
-		for (int v = block; v >= 10; v /= 10)
-			digits++;
-		lcd_cursor_show((uint8_t)(7 + digits), 0);
+void lcd_show_design_rows(const LcdDesignRow *above,
+			  const LcdDesignRow *below, uint8_t cursor_line,
+			  bool cursor_on_box, uint8_t cursor_index)
+{
+	lcd16_design_line(0, above);
+	lcd16_design_line(1, below);
+
+	const LcdDesignRow *cur = cursor_line ? below : above;
+	if (cur == NULL)
+		return;
+
+	uint8_t digits = 1;
+	for (int v = cur->block; v >= 10; v /= 10)
+		digits++;
+
+	if (cursor_on_box) {
+		lcd_cursor_show((uint8_t)(6 + digits), cursor_line);
 	} else {
-		lcd_cursor_show((uint8_t)(6 + cursor), 1);
+		if (cursor_index > 3)
+			cursor_index = 3;
+		lcd_cursor_show((uint8_t)(8 + digits + cursor_index),
+				cursor_line);
 	}
 }
 

@@ -62,7 +62,8 @@
 
 ----------------------------------------------------------------
  1. BOOT BANNER + VERSION
-    code: dropbox.ino:923-929
+    code: lcd_show_boot() lcd_16x2.c:236 / lcd_20x4.c:298
+          called from dropbox.ino:1071
           rows from include/features/display/lcd_layout.h
 ----------------------------------------------------------------
  16x2  (LCD_ROW_BANNER=0, LCD_ROW_VERSION=1)
@@ -83,7 +84,8 @@
 
 ----------------------------------------------------------------
  2. EEPROM SELF-TEST RESULT
-    code: dropbox.ino:938-949
+    code: lcd_show_boot_status() lcd_16x2.c:247 / lcd_20x4.c:309
+          called from dropbox.ino:1081-1085
 ----------------------------------------------------------------
  16x2
 
@@ -107,7 +109,7 @@
  3. FIRMWARE UPDATED (first boot after OTA)
     code: lcd_show_firmware_updated()
           lcd_16x2.c (2 rows) / lcd_20x4.c (4 rows)
-          called from dropbox.ino:958-964
+          called from dropbox.ino:1097
 ----------------------------------------------------------------
  16x2  (rows 2-3 DROPPED)
 
@@ -124,7 +126,8 @@
 
 ----------------------------------------------------------------
  4. OTA BOOT CONFIRMATION RESULT
-    code: dropbox.ino:1247-1255
+    code: lcd_show_ota_result() lcd_16x2.c:336 / lcd_20x4.c:420
+          called from dropbox.ino:1375, 1381
 ----------------------------------------------------------------
  16x2
 
@@ -150,7 +153,8 @@
 
 ----------------------------------------------------------------
  5. FATAL DESIGN ERROR (halts in while(true))
-    code: dropbox.ino:1000-1006
+    code: lcd_show_design_error() lcd_16x2.c:308 / lcd_20x4.c:382
+          called from dropbox.ino:1134
 ----------------------------------------------------------------
  16x2
 
@@ -167,7 +171,8 @@
 
 ----------------------------------------------------------------
  6. SAVED POSITION NOTICES
-    code: dropbox.ino:1054-1064
+    code: lcd_show_status_line() lcd_16x2.c:254 / lcd_20x4.c:316
+          called from dropbox.ino:1187-1190
 ----------------------------------------------------------------
  16x2 (row 0 only, then status redraw)
 
@@ -185,8 +190,8 @@
 
 ----------------------------------------------------------------
  7. RUN STATUS  (lcd_show_status)
-    code: lcd_16x2.c:164-198   lcd_20x4.c:222-259
-          called from dropbox.ino:774
+    code: lcd_16x2.c:170-204   lcd_20x4.c:223-260
+          called from dropbox.ino:922
 ----------------------------------------------------------------
  16x2  (2 lines; left text + right-aligned text, right wins on overlap)
 
@@ -232,8 +237,8 @@
 
 ----------------------------------------------------------------
  8. SHUTTLE JAM  (lcd_show_jam)
-    code: lcd_16x2.c:195-199   lcd_20x4.c:261-269
-          called from dropbox.ino:1101
+    code: lcd_16x2.c:206-210   lcd_20x4.c:262-270
+          called from dropbox.ino:1229
 ----------------------------------------------------------------
  16x2
 
@@ -254,8 +259,8 @@
 
 ----------------------------------------------------------------
  9. MAIN MENU
-    code: 16x2 lcd_16x2.c:201-275 (popup, scrolling)
-          20x4 dropbox.ino:664-674 (static screen)
+    code: 16x2 lcd_16x2.c:405-479 (popup, scrolling)
+          20x4 lcd_20x4.c:328 (static screen), dropbox.ino:833
 ----------------------------------------------------------------
  16x2 - 3 items, 2-row window, ">" marks the selection
 
@@ -290,14 +295,14 @@
 
  0 |1 Current design    |
  1 |2 New design        |
- 2 |3 OTA update  ESC   |
+ 2 |3 OTA update        |
  3 |                    |
 
  Without OTA:
 
  0 |1 Current design    |
  1 |2 New design        |
- 2 |3 (soon)    ESC     |
+ 2 |3 (soon)            |
  3 |                    |
 
  Keys: 1..3 = select, ESC = back, L then R = service mode.
@@ -305,24 +310,25 @@
 
 ----------------------------------------------------------------
  10. DESIGN VIEW
-     code: dropbox.ino:388-441
+     code: dropbox.ino:594-628 (paging, keys)
+           lcd_show_design_page() lcd_16x2.c:281 / lcd_20x4.c:355
 ----------------------------------------------------------------
  20x4  (2 blocks per page)
 
  0 |B01 Box1 x  48      |
  1 |B02 Box3 x 120      |
- 2 |Pg 1/3 B<< A>> ESC  |
+ 2 |Pg 1/3 B<< A>>      |
  3 |                    |
 
- NOTE: the footer fits 20 columns ("Pg %d/%d B<< A>> ESC" is 18
-       with one-digit page numbers, 20 with two).
+ NOTE: the footer fits 20 columns ("Pg %d/%d B<< A>>" is 14
+       with one-digit page numbers, 16 with two).
  Keys: A = next page, B = previous page, ESC = back.
 
  Last page with an odd block count:
 
  0 |B05 Box2 x  60      |
  1 |                    |
- 2 |Pg 3/3 B<< A>> ESC  |
+ 2 |Pg 3/3 B<< A>>      |
  3 |                    |
 
  16x2
@@ -336,116 +342,99 @@
 
 
 ----------------------------------------------------------------
- 11. PROGRAM DESIGN - ASK BOX
-     code: dropbox.ino:311-393 (app state/keys)
-           lcd_16x2.c:223, lcd_20x4.c:290 (screen)
+ 11. PROGRAM DESIGN - WORKING LINE
+     code: dropbox.ino:304-591 (app state/keys)
+           lcd_16x2.c:380, lcd_20x4.c:467 (screen)
 ----------------------------------------------------------------
- 20x4
-
- 0 |BLOCK 1 of 500      |
- 1 |>BOX ?  1-4         |
- 2 |TOTAL PICK 0000     |
- 3 |OK  ESC             |
-
- Keys: 1..4 = box, L = edit last block, OK = finish, ESC = cancel.
-
  16x2
 
- 0 |BLK1 BOX? T0000 |
- 1 |OK  ESC         |
+ 0 |BK1 BOX_[    ]  |
+ 1 |                |
 
- The hardware cursor blinks in the blank right after "BOX?" so it is
- clear the box digit is typed there. 1-4 picks the box and moves on.
+ The working block is the bottom line; with nothing saved yet it is
+ the only line, on row 0. The hardware cursor blinks on the BOX cell
+ (the _). Typing 1-4 writes the box digit and moves the cursor into
+ the pick field:
 
- T0000 = running total of saved picks (0 = nothing saved yet),
-         the budget read-out against the 9999-pick limit.
+ 0 |BK1 BOX2[    ]  |
+ 1 |                |
 
- L = open the newest saved block for editing (box and picks), so a
-     mistake can be fixed without starting another block. Ignored
-     when nothing has been saved yet.
+ Digits replace the cell under the cursor, then the cursor steps
+ right. OK stores the block: rejects 0, >4000, the 500-block limit
+ and any total over 9999. The saved line stays and the next block
+ appears below with its BOX cell blinking:
 
- NOTE: at block 100 row 0 becomes 17 chars ("BLK100 BOX? T0000")
-       so the total's last digit is cut - accepted edge case.
+ 0 |BK1 BOX2[45  ]  |
+ 1 |BK2 BOX_[    ]  |
+
+ A three-digit block number still fits: "BK500 BOX1[4000]" is
+ exactly 16 columns. The running total is no longer shown; the
+ limits are still enforced when OK is pressed.
+
+ 20x4  (same two lines on rows 0-1, rows 2-3 blank)
+
+ 0 |BK1 BOX2[45  ]      |
+ 1 |BK2 BOX_[    ]      |
+ 2 |                    |
+ 3 |                    |
+
+ Keys: 1-4 = box, 0-9 = picks, OK = save, ESC = clear / back,
+       L/R = move inside the line, then one block at a time.
+
+   L = left inside the picks; at the first cell it moves to the BOX
+       cell
+   R = right inside the picks; on the last typed digit it moves to
+       the next block. On the working BOX cell it moves into the
+       picks; on a reviewed BOX cell it moves to the next block.
+   OK on the BOX cell of the working line = finish the program
+       (needs at least one saved block)
+   ESC = clear the picks; on an empty field it moves to the BOX
+       cell; on the BOX cell of the working line = cancel
 
 
 ----------------------------------------------------------------
- 12. PROGRAM DESIGN - PICK ENTRY  (cursor field)
-     code: dropbox.ino:394-545 (app state/keys)
-           lcd_16x2.c:223, lcd_20x4.c:290 (screen)
+ 12. PROGRAM DESIGN - REVIEW
+     code: dropbox.ino:304-591 (app state/keys)
+           lcd_16x2.c:380, lcd_20x4.c:467 (screen)
 ----------------------------------------------------------------
- 20x4
+ The block under the cursor is row 0; the block after it is row 1.
+ Say BK1-BK3 are saved and BK4 is being entered:
 
- 0 |BLOCK 1 of 500      |
- 1 |BOX 1  Base Level   |
- 2 |PICKS [    ]        |
- 3 |OK  ESC             |
+ 0 |BK3 BOX1[120 ]  |
+ 1 |BK4 BOX2[33  ]  |
 
- 16x2
+ L on the BOX cell jumps to the newest saved block, cursor on its
+ last pick digit:
 
- 0 |BLK1 BOX2 T0000 |
- 1 |PICK [    ] OK  |
+ 0 |BK3 BOX1[120 ]  |
+ 1 |BK4 BOX2[33  ]  |
 
- Box labels: 1=Base Level 2=Lift +1 3=Lift +2 4=Full Lift
+ L again -> the window slides back one block
 
- Typing model: the field starts EMPTY (4 blanks). The blinking
- hardware cursor marks the cell being edited:
+ 0 |BK2 BOX3[48  ]  |
+ 1 |BK3 BOX1[120 ]  |
 
- 2 |PICKS [1   ]        |   after "1": cursor on cell 2
- 2 |PICKS [1_  ]        |   L/R move the cursor, no insert
+ L again -> BK1, the oldest block, where the walk stops
 
- A digit REPLACES the cell under the cursor, then the cursor
- steps right (it stops on cell 4).
+ 0 |BK1 BOX2[5   ]  |
+ 1 |BK2 BOX3[48  ]  |
 
-   L = move left; at the leftmost cell another L moves the cursor
-       UP to the box digit
-   R = move right, never past the last typed digit
-   OK = store the block: rejects 0, >4000, block limit reached,
-       and any total over 9999
-   ESC = clear the field; press ESC again on an empty field to go
-       back to the box step
- After # the field clears and the screen returns to ask box.
+ R steps forward one block per press, back to the working line,
+ with any digits already typed there put back.
 
- Reviewing/editing stored blocks (L/R on the box row):
+ While reviewing: 1-4 change that block's box, digits replace the
+ picks, OK re-saves it (limits re-checked) and returns to the
+ working line, ESC clears the field, ESC again on an empty field
+ leaves the review without saving.
 
- L on the ASK BOX screen opens the newest saved block directly, with
- its picks prefilled and the cursor on its box digit.
-
- 0 |BLK3 BOX2 T0248 |     newest block, pick entry
- 1 |PICK [    ] OK  |
-
- L at the leftmost cell -> cursor on the box digit (row 0)
-
- 0 |BLK3 BOX2 T0248 |
- 1 |PICK [    ] OK  |
-
- L again -> previous stored block, its picks prefilled
-
- 0 |BLK2 BOX3 T0248 |
- 1 |PICK [120 ] OK  |
-
- L again
-
- 0 |BLK1 BOX1 T0248 |
- 1 |PICK [48  ] OK  |
-
- L steps back one block per press, down to BLK1 (the first block
- entered). R steps forward again and stops on the block being
- typed, with any digits already typed put back in the field. If no
- block is pending, R from the newest block returns to ASK BOX.
-
- While reviewing, the block number in the header is the cue that
- it is not the newest block. 1-4 change that block's box, digits
- replace the picks, # re-saves it (total re-checked) and returns
- to the newest block, * clears the field, * again leaves the
- review without saving.
-
- NOTE: 16x2 has no room for the L/R and ESC=clear hints (row 1
-       shows "OK" only); the cursor itself is the feedback.
+ NOTE: 16x2 has no legend row; the blinking cursor is the only
+       position cue.
 
 
 ----------------------------------------------------------------
  13. PROGRAM CANCELLED
-     code: dropbox.ino:378-389
+     code: dropbox.ino:463-473
+           lcd_show_design_cancelled() lcd_16x2.c:275 / lcd_20x4.c:347
 ----------------------------------------------------------------
  16x2
 
@@ -464,7 +453,8 @@
 
 ----------------------------------------------------------------
  14. DESIGN LOADED SUMMARY
-     code: dropbox.ino:530-542
+     code: dropbox.ino:584-590
+           lcd_show_design_loaded() lcd_16x2.c:266 / lcd_20x4.c:336
 ----------------------------------------------------------------
  16x2
 
@@ -487,7 +477,8 @@
 
 ----------------------------------------------------------------
  15. INPUT ERROR  (ui_error)
-     code: dropbox.ino:247-254, row from lcd_layout.h
+     code: dropbox.ino:249-255, row from lcd_layout.h
+           lcd_show_error() lcd_16x2.c:260 / lcd_20x4.c:322
 ----------------------------------------------------------------
  20x4  (LCD_ROW_ERROR = 3, then caller redraws)
 
@@ -513,7 +504,8 @@
 
 ----------------------------------------------------------------
  16. WEB DESIGN NOTICE  (design applied from portal)
-     code: dropbox.ino:612-625
+     code: dropbox.ino:681-685
+           lcd_show_notice() lcd_16x2.c:347 / lcd_20x4.c:431
 ----------------------------------------------------------------
  20x4 - saved to flash
 
@@ -543,13 +535,14 @@
 
 ----------------------------------------------------------------
  17. OTA CONFIRM PROMPT
-     code: dropbox.ino:711-716
+     code: dropbox.ino:872
+           lcd_show_ota_screen() lcd_16x2.c:314 / lcd_20x4.c:390
 ----------------------------------------------------------------
  20x4
 
  0 |Stop machine        |
  1 |A=confirm           |
- 2 |ESC                 |
+ 2 |                    |
  3 |                    |
 
  16x2
@@ -557,15 +550,14 @@
  0 |Stop machine    |
  1 |A=confirm       |
 
- NOTE: A=confirm is now visible; ESC (row 2) is still not
-       drawn. Machine is stopped while this screen is up.
+ NOTE: the machine is stopped while this screen is up.
 
  Keys: A = start portal, anything else = back.
 
 
 ----------------------------------------------------------------
  18. STARTING PORTAL  (20x4 ONLY layout)
-     code: dropbox.ino:723-726
+     code: lcd_show_ota_screen(LCD_OTA_PORTAL_STARTING), dropbox.ino:880
 ----------------------------------------------------------------
  20x4
 
@@ -584,34 +576,33 @@
 
 ----------------------------------------------------------------
  19. PORTAL COULD NOT START  (20x4 ONLY layout)
-     code: dropbox.ino:730-734
+     code: lcd_show_ota_screen(LCD_OTA_PORTAL_FAILED), dropbox.ino:884
 ----------------------------------------------------------------
  20x4
 
  0 |WI-FI PORTAL        |
  1 |Could not start     |
  2 |                    |
- 3 |ESC                 |
+ 3 |                    |
 
  16x2  (rows 2-3 DROPPED)
 
  0 |WI-FI PORTAL    |
  1 |Could not start |
 
- PROBLEM: the "ESC" hint is invisible, but the code still
-          waits for any key.
+ NOTE: the code waits for any key, but no key hint is drawn.
 
 
 ----------------------------------------------------------------
  20. PORTAL STARTED  (20x4 ONLY layout)
-     code: dropbox.ino:737-741
+     code: lcd_show_ota_screen(LCD_OTA_PORTAL_STARTED), dropbox.ino:888
 ----------------------------------------------------------------
  20x4
 
  0 |PORTAL STARTED      |
  1 |AP: TilT-Loom-XXXX  |
  2 |http://tilt-loom.loc|     (22-char text cut to 20)
- 3 |ESC                 |
+ 3 |                    |
 
  16x2  (rows 2-3 DROPPED)
 
@@ -659,7 +650,7 @@
  0 |                    |
  1 |                    |
  2 |     PIN: ____      |
- 3 |OK  B=DEL  ESC      |
+ 3 |B=DEL               |
 
  Value line: "PIN: " + 4 chars, each digit shown as "*", empty as "_"
    PIN: ____   PIN: *___   PIN: **__   PIN: ***_   PIN: ****
@@ -676,14 +667,14 @@
  16x2
 
  0 |  USE FACTORY?  |
- 1 |OK  ESC         |
+ 1 |                |
 
  20x4
 
  0 |                    |
  1 |                    |
  2 |    USE FACTORY?    |
- 3 |OK  ESC             |
+ 3 |                    |
 
  Questions: "USE FACTORY?" (switch to factory design)
             "USE USER?"    (switch back to user design)
@@ -697,18 +688,18 @@
  16x2
 
  0 |1 PIN  2 Design |
- 1 |FACTORY ESC     |
+ 1 |FACTORY         |
 
  with user design active:
 
  0 |1 PIN  2 Design |
- 1 |USER    ESC     |
+ 1 |USER            |
 
  20x4
 
  0 |1 Change PIN        |
  1 |2 Design: FACTORY   |
- 2 |* Exit              |
+ 2 |                    |
  3 |                    |
 
  with user design active:
@@ -750,20 +741,20 @@
 ================================================================
  F. CHECKLIST - 16x2 GAPS TO FIX
 ================================================================
- [x] #12 pick field visible on 16x2, hardware cursor marks the cell
- [x] #12 L at leftmost cell -> box digit; L again -> edit stored blocks
+ [x] #12 box cell and pick field share one line, cursor blinks on the cell
+ [x] #12 L on the BOX cell -> newest saved block, cursor on its last digit
  [x] #15 ui_error uses LCD_ROW_ERROR (row 1 on 16x2)
- [x] #11 program design: block + total on 16x2 row 0
+ [x] #11 program design: block, box and picks in a two-line window
  [x] #14 design loaded: blocks/picks on row 1 both sizes
- [ ] #12 16x2 cannot show the L/R and ESC=clear hints
- [ ] #12 a reviewed block has no marker; only its block number differs
- [ ] #12 block 100 header 17 chars on 16x2 (last digit cut)
- [ ] #17 OTA confirm: ESC (row 2) hidden
+ [ ] #12 16x2 has no legend row, so no key hints are drawn
+ [ ] #12 a reviewed block has no marker; the block number is the cue
+ [x] #12 three-digit block number fits (BK500 BOX1[4000] = 16)
+ [x] #17 OTA confirm: no ESC hint (hints removed by design)
  [ ] #21 "Do not power off" invisible during flash
  [ ] #10 design view 16x2: no page counter or key hint
  [ ] #13 cancelled: text clipped at 16 chars
  [ ] #16 web notice: "Stored in flash" hidden
- [ ] #18/#19/#20 portal screens: hints and URL hidden
+ [ ] #18/#19/#20 portal screens: URL hidden on 16x2
  [ ] #3 firmware-updated: "Do not power off" warning hidden
  [ ] #1/#2 single-line screens occupy row 0 and leave row 1 blank
 ================================================================

@@ -79,7 +79,7 @@ static void svc_draw_pin(const char *title, const char *value)
 	lcd_print_line(0, title);
 	lcd_print_line(1, "");
 	svc_center(2, value);
-	lcd_print_line(3, "OK  B=DEL  ESC");
+	lcd_print_line(3, "B=DEL");
 #endif
 }
 
@@ -87,12 +87,12 @@ static void svc_draw_confirm(const char *question)
 {
 #if DROPBOX_LCD_16X2
 	svc_center(0, question);
-	lcd_print_line(1, "OK  ESC");
+	lcd_print_line(1, "");
 #else
 	lcd_print_line(0, "");
 	lcd_print_line(1, "");
 	svc_center(2, question);
-	lcd_print_line(3, "OK  ESC");
+	lcd_print_line(3, "");
 #endif
 }
 
@@ -102,11 +102,11 @@ static void svc_draw_menu(void)
 	    service_settings_design_source() == DESIGN_SOURCE_FACTORY;
 #if DROPBOX_LCD_16X2
 	lcd_print_line(0, "1 PIN  2 Design");
-	lcd_print_line(1, factory ? "FACTORY ESC" : "USER    ESC");
+	lcd_print_line(1, factory ? "FACTORY" : "USER");
 #else
 	lcd_print_line(0, "1 Change PIN");
 	lcd_print_line(1, factory ? "2 Design: FACTORY" : "2 Design: USER");
-	lcd_print_line(2, "ESC");
+	lcd_print_line(2, "");
 	lcd_print_line(3, "");
 #endif
 }
