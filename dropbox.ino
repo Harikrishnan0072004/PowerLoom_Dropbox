@@ -102,6 +102,8 @@ void keypad_init()
 char keypad_scan_raw()
 {
 #if DROPBOX_FEATURE_KEYPAD
+	if (ota_upload_active())
+		return 0;
 	for (int r = 0; r < KP_ROWS; r++) {
 		pinMode(kp_row_pins[r], OUTPUT);
 		delayMicroseconds(5);

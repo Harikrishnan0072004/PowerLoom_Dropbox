@@ -32,6 +32,12 @@ typedef struct {
 } wifi_portal_firmware_t;
 void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out);
 
+// True while an OTA image is being received. The machine loop stops scanning
+// the keypad during that window so its GPIO traffic never overlaps a flash
+// write. Bounded to 10 s after the last chunk so a dropped connection cannot
+// freeze the keypad for good.
+bool ota_upload_active(void);
+
 #ifdef __cplusplus
 }
 #endif

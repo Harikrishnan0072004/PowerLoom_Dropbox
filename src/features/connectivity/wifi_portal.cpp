@@ -564,12 +564,15 @@ static bool otaStarted = false;
 static bool otaFailed = false;
 static bool otaDone = false;
 static String otaError;
+static volatile bool otaUploading = false;
+static volatile uint32_t otaLastChunkMs = 0;
 
 static void ota_fail(const String &why)
 {
 	if (otaStarted)
 		Update.abort();
 	otaStarted = false;
+	otaUploading = false;
 	otaFailed = true;
 	otaError = why;
 	platform_log("[OTA] FAILED: %s\n", why.c_str());
@@ -597,12 +600,15 @@ static void handle_upload_chunk()
 	case UPLOAD_FILE_START:
 		otaStarted = otaFailed = otaDone = false;
 		otaError = "";
+		otaUploading = true;
+		otaLastChunkMs = millis();
 		platform_log("[OTA] upload started: %s\n", up.filename.c_str());
 		break;
 
 	case UPLOAD_FILE_WRITE:
 		if (otaFailed)
 			return;
+		otaLastChunkMs = millis();
 		if (!otaStarted) {
 			if (!ota_header_ok(up.buf, up.currentSize))
 				return;
@@ -631,6 +637,7 @@ static void handle_upload_chunk()
 		} else {
 			ota_fail(Update.errorString());
 		}
+		otaUploading = false;
 		break;
 
 	case UPLOAD_FILE_ABORTED:
@@ -849,6 +856,12 @@ void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
 	taskEXIT_CRITICAL(&firmwareInfoMux);
 }
 
+bool ota_upload_active(void)
+{
+	return otaUploading &&
+	       (uint32_t)(millis() - otaLastChunkMs) < 10000;
+}
+
 bool wifi_portal_start(void)
 {
 	static bool started = false;
@@ -883,6 +896,11 @@ void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
 {
 	if (out)
 		memset(out, 0, sizeof(*out));
+}
+
+bool ota_upload_active(void)
+{
+	return false;
 }
 
 #endif

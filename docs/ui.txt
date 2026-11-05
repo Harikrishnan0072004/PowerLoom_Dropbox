@@ -94,7 +94,7 @@
 
  0 |EEprom OK           |
  1 |                    |
- 2 |                    |
+ 2 |                    |z6
  3 |                    |
 
  Other texts on row 0:
