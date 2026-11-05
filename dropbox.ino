@@ -326,7 +326,7 @@ void program_design()
 
 	spec_count = 0;
 	Serial.println("\n[PROGRAM MODE] 1-4=box  0-9=picks  L/R=cursor+blk  "
-		       "#=ok  *=cancel");
+		       "#=ok  *=del/cancel");
 
 	while (true) {
 		if (dirty) {
@@ -563,9 +563,19 @@ void program_design()
 				}
 				dirty = true;
 			} else if (k == '*') {
-				if (design_field_end(field) > 0) {
-					design_field_clear(field);
-					cursor = 0;
+				const uint8_t end = design_field_end(field);
+
+				if (end > 0) {
+					/* Delete only the digit under the cursor;
+					 * the digits to its right close the gap. */
+					if (cursor >= end)
+						cursor = end - 1;
+					for (uint8_t i = cursor; i < 3; i++)
+						field[i] = field[i + 1];
+					field[3] = ' ';
+					if (cursor > 0 &&
+					    cursor >= design_field_end(field))
+						cursor--;
 				} else if (view >= 0) {
 					view = -1;
 					new_box = pending_box;
@@ -608,17 +618,17 @@ void design_view()
 			    first + 1 < spec_count ? &design_spec[first + 1]
 						   : NULL;
 			lcd_show_design_page(block1, first + 1, block2,
-					     first + 2, page + 1, page_count);
+					     first + 2);
 			dirty = false;
 		}
 
 		char k = keypad_get_key();
 		if (k == '*')
 			return;
-		else if (k == 'A' && page + 1 < page_count) {
+		else if (k == 'B' && page + 1 < page_count) {
 			page++;
 			dirty = true;
-		} else if (k == 'B' && page > 0) {
+		} else if (k == 'A' && page > 0) {
 			page--;
 			dirty = true;
 		}
@@ -964,6 +974,37 @@ static void apply_wanted_box(void)
 	box_set = wanted;
 }
 
+/** Jump to the first pick of the next (+1) or previous (-1) block.
+ *  The coils are left alone; the next sensor edge applies the box. */
+static void jump_block(int direction)
+{
+	if (total_picks <= 0)
+		return;
+
+	const int pos = shuttle_set_pos[current_pick_index];
+	const int len = shuttle_set_len[current_pick_index];
+
+	int target;
+	if (direction > 0) {
+		target = current_pick_index + (len - pos) + 1;
+	} else {
+		const int start = current_pick_index - (pos - 1);
+		const int prev_last = wrap_pick(start - 1);
+		target = prev_last - (shuttle_set_len[prev_last] - 1);
+	}
+
+	current_pick_index = wrap_pick(target);
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	mark_run_state_dirty();
+
+	Serial.printf("[JOG %s BOX] now at pick %d/%d (BOX %d)\n",
+		      direction < 0 ? "PREV" : "NEXT", current_pick_index + 1,
+		      total_picks, shuttle_pattern[current_pick_index]);
+
+	update_outputs(current_pick_index);
+}
+
 /** Move the selected pick forward or backward and refresh persisted state. */
 void jog_pick(int delta)
 {
@@ -1138,7 +1179,7 @@ const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	}
 
 	Serial.printf("[SYSTEM] Decompressed: %d picks loaded.\n", total_picks);
-	Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
+	Serial.println("[KEYS] B=back  A=fwd  5/6=box  0=goto 1  #=menu\n");
 
 	/* Restore position only; every boot starts in ST_RUN. */
 bool no_saved_position = false;
@@ -1278,6 +1319,12 @@ void loop()
 			mark_run_state_dirty();
 			Serial.println("[JOG] jumped to pick 1");
 			update_outputs(current_pick_index);
+			break;
+		} else if (k == '5') {
+			jump_block(-1);
+			break;
+		} else if (k == '6') {
+			jump_block(+1);
 			break;
 		}
 

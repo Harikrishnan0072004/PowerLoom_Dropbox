@@ -39,8 +39,8 @@ void lcd_backlight_set(bool on);
 /** Replace one LCD row with text padded to the full display width. */
 void lcd_print_line(uint8_t row, const char *str);
 /** Render current pick, set, and next-box information on the LCD.
- *  running is true when picks are advancing; the top-right indicator
- *  shows R* while running and S* while the loom is stopped. */
+ *  running is true when picks are advancing; the last column of the
+ *  first row holds the run indicator. */
 void lcd_show_status(int pattern_index, bool running);
 /** Render the stopped-machine jam screen on the LCD. */
 void lcd_show_jam(void);
@@ -77,8 +77,7 @@ void lcd_show_design_loaded(int blocks, int picks);
 void lcd_show_design_cancelled(void);
 /** Draw one two-block page of the active design; a NULL block is blank. */
 void lcd_show_design_page(const PatternBlock *block1, int number1,
-			  const PatternBlock *block2, int number2,
-			  int page, int page_count);
+			  const PatternBlock *block2, int number2);
 /** Draw the design error screen with a detail line. */
 void lcd_show_design_error(const char *detail);
 /** Draw one OTA or setup-portal screen. */
@@ -134,7 +133,7 @@ inline void lcd_show_design_loaded(int, int) {}
 inline void lcd_show_design_cancelled(void) {}
 /** Ignore design paging when LCD support is disabled. */
 inline void lcd_show_design_page(const PatternBlock *, int,
-				 const PatternBlock *, int, int, int) {}
+				 const PatternBlock *, int) {}
 /** Ignore design errors when LCD support is disabled. */
 inline void lcd_show_design_error(const char *) {}
 /** Ignore OTA screens when LCD support is disabled. */
