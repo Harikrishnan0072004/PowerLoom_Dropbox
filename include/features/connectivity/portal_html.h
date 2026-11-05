@@ -566,7 +566,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <button id="dsave" class="btn primary" type="button">Save design</button>
     </div>
     <p class="note" id="dstate"></p>
-    <p class="note">One block per line: box,picks (box 1–4, max 100 blocks and 512 picks). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
+    <p class="note">One block per line: box,picks (box 1–4, max 500 blocks and 9999 picks). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
   </section>
 
   <section class="page hidden" id="page-firmware">

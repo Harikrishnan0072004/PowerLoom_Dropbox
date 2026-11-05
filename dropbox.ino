@@ -50,9 +50,9 @@ const int default_spec_count = sizeof(default_spec) / sizeof(default_spec[0]);
 PatternBlock design_spec[MAX_BLOCKS];
 int spec_count = 0;
 
-int shuttle_pattern[MAX_PICKS_TOTAL];
-int shuttle_set_pos[MAX_PICKS_TOTAL];
-int shuttle_set_len[MAX_PICKS_TOTAL];
+uint8_t shuttle_pattern[MAX_PICKS_TOTAL];
+uint16_t shuttle_set_pos[MAX_PICKS_TOTAL];
+uint16_t shuttle_set_len[MAX_PICKS_TOTAL];
 int total_picks = 0;
 
 int current_pick_index = 0;
@@ -326,7 +326,7 @@ void program_design()
 	char line[LCD_COLS + 1];
 
 	int previous_count = spec_count;
-	PatternBlock previous_spec[MAX_BLOCKS];
+	static PatternBlock previous_spec[MAX_BLOCKS];
 	for (int i = 0; i < previous_count; i++)
 		previous_spec[i] = design_spec[i];
 
@@ -488,7 +488,10 @@ void program_design()
 				if (picks == 0) {
 					ui_error("Picks must be > 0");
 				} else if (picks > MAX_PICKS_PER_BLOCK) {
-					ui_error("Max 999 picks");
+					snprintf(line, sizeof(line),
+						 "Max %d picks",
+						 MAX_PICKS_PER_BLOCK);
+					ui_error(line);
 				} else if (edit_index < 0 &&
 					   spec_count >= MAX_BLOCKS) {
 					ui_error("Block limit reached");
@@ -731,7 +734,7 @@ void design_service_pending(void)
 	if (!designPending)
 		return;
 
-	PatternBlock blocks[MAX_BLOCKS];
+	static PatternBlock blocks[MAX_BLOCKS];
 	int count = 0;
 	DESIGN_LOCK();
 	if (designPending) {

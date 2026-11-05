@@ -393,6 +393,15 @@ static void send_design_error(int code, const char *error)
 		    String("{\"ok\":false,\"error\":\"") + error + "\"}");
 }
 
+static void send_design_limit_error()
+{
+	char msg[80];
+	snprintf(msg, sizeof(msg),
+		 "box 1-4, picks 1-%d, max %d blocks / %d picks",
+		 MAX_PICKS_PER_BLOCK, MAX_BLOCKS, MAX_PICKS_TOTAL);
+	send_design_error(400, msg);
+}
+
 static void handle_design_colors()
 {
 	if (!server.hasArg("colors")) {
@@ -484,8 +493,14 @@ static void handle_design_post()
 			return;
 		}
 
-		blocks[count].box = (int)box;
-		blocks[count].picks = (int)picks;
+		if (box < 1 || box > 4 || picks < 1 ||
+		    picks > MAX_PICKS_PER_BLOCK) {
+			send_design_limit_error();
+			return;
+		}
+
+		blocks[count].box = (uint8_t)box;
+		blocks[count].picks = (uint16_t)picks;
 		count++;
 	}
 
@@ -500,8 +515,7 @@ static void handle_design_post()
 		server.send(200, "application/json", "{\"ok\":true}");
 		return;
 	case DESIGN_REQUEST_INVALID:
-		send_design_error(400,
-				  "box 1-4, picks 1-999, max 100 blocks / 512 picks");
+		send_design_limit_error();
 		return;
 	default:
 		send_design_error(409,

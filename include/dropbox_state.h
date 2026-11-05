@@ -8,8 +8,8 @@
 #include "platform_api.h"
 
 typedef struct PatternBlock {
-	int box;
-	int picks;
+	uint8_t box;
+	uint16_t picks;
 } PatternBlock;
 
 typedef struct DesignStorage {
@@ -52,9 +52,9 @@ extern "C" {
 extern const size_t design_storage_bytes;
 extern PatternBlock design_spec[MAX_BLOCKS];
 extern int spec_count;
-extern int shuttle_pattern[MAX_PICKS_TOTAL];
-extern int shuttle_set_pos[MAX_PICKS_TOTAL];
-extern int shuttle_set_len[MAX_PICKS_TOTAL];
+extern uint8_t shuttle_pattern[MAX_PICKS_TOTAL];
+extern uint16_t shuttle_set_pos[MAX_PICKS_TOTAL];
+extern uint16_t shuttle_set_len[MAX_PICKS_TOTAL];
 extern int total_picks;
 extern int current_pick_index;
 extern long picks_woven;

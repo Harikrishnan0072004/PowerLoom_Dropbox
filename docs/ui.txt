@@ -342,7 +342,7 @@
 ----------------------------------------------------------------
  20x4
 
- 0 |BLOCK 1 of 100      |
+ 0 |BLOCK 1 of 500      |
  1 |>BOX ?  1-4         |
  2 |TOTAL PICK 0000     |
  3 |OK  ESC             |
@@ -358,7 +358,7 @@
  clear the box digit is typed there. 1-4 picks the box and moves on.
 
  T0000 = running total of saved picks (0 = nothing saved yet),
-         the budget read-out against the 512-pick limit.
+         the budget read-out against the 9999-pick limit.
 
  L = open the newest saved block for editing (box and picks), so a
      mistake can be fixed without starting another block. Ignored
@@ -375,7 +375,7 @@
 ----------------------------------------------------------------
  20x4
 
- 0 |BLOCK 1 of 100      |
+ 0 |BLOCK 1 of 500      |
  1 |BOX 1  Base Level   |
  2 |PICKS [    ]        |
  3 |OK  ESC             |
@@ -399,8 +399,8 @@
    L = move left; at the leftmost cell another L moves the cursor
        UP to the box digit
    R = move right, never past the last typed digit
-   OK = store the block: rejects 0, >999, block limit reached,
-       and any total over 512
+   OK = store the block: rejects 0, >4000, block limit reached,
+       and any total over 9999
    ESC = clear the field; press ESC again on an empty field to go
        back to the box step
  After # the field clears and the screen returns to ask box.
@@ -491,11 +491,11 @@
 ----------------------------------------------------------------
  20x4  (LCD_ROW_ERROR = 3, then caller redraws)
 
- 3 |Max 999 picks       |
+ 3 |Max 4000 picks      |
 
  16x2  (LCD_ROW_ERROR = 1, then caller redraws)
 
- 1 |Max 999 picks   |
+ 1 |Max 4000 picks  |
 
  The hardware cursor is switched off first, so the blink does not
  sit on top of the message.
@@ -503,10 +503,10 @@
  Possible messages:
    "EMPTY - add a block"      (19 -> "EMPTY - add a bl")
    "BOX must be 1-4"          (14, fits 16)
-   "Max 999 picks"            (13, fits 16)
+   "Max 4000 picks"           (14, fits 16)
    "Picks must be > 0"        (17 -> "Picks must be > ")
    "Block limit reached"      (19 -> "Block limit reac")
-   "Over 512 pick limit"      (19 -> "Over 512 pick li")
+   "Over 9999 pick limit"     (20 -> "Over 9999 pick l")
    "FLASH SAVE FAILED"        (17 -> "FLASH SAVE FAILE")
    "Coming soon"              (11, fits 16)
 
