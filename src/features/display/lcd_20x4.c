@@ -435,6 +435,14 @@ void lcd_show_notice(bool saved)
 	lcd20_center_line(3, "");
 }
 
+void lcd_show_popup(const char *title, const char *detail)
+{
+	lcd20_center_line(0, "");
+	lcd20_center_line(1, title);
+	lcd20_center_line(2, detail);
+	lcd20_center_line(3, "");
+}
+
 void lcd_cursor_show(uint8_t col, uint8_t row)
 {
 	lcd_set_cursor(col, row);

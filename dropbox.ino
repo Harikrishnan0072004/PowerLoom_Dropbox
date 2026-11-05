@@ -17,9 +17,12 @@
 #include "include/features/indicators/heartbeat.h"
 #include "include/features/coils/coil_handling.h"
 #include "include/features/sensors/sensor_handling.h"
+#include "include/features/sensors/warp_sense.h"
+#include "include/features/sensors/weft_sense.h"
 #include "include/features/connectivity/ota.h"
 #include "include/features/connectivity/wifi_portal.h"
 #include "include/features/diagnostics/log_buffer.h"
+#include "include/features/diagnostics/log_flash.h"
 #include "include/firmware_version.h"
 #include "include/platform_api.h"
 #include "include/features/diagnostics/log_serial.h"
@@ -687,6 +690,9 @@ bool loom_idle(void)
 }
 
 static uint32_t designNoticeUntilMs = 0;
+#if DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE
+static uint32_t sensorNoticeUntilMs = 0;
+#endif
 
 static void design_show_notice(bool saved)
 {
@@ -1083,8 +1089,20 @@ void setup()
 	Serial.setTxTimeoutMs(0);
 #endif
 	log_buffer_init();
+	/* Recover the last stored sequence before the first line is logged so
+	 * flash history and live lines share one sequence across reboots. */
+	const uint32_t log_last_seq = flash_log_init();
+	log_buffer_seed(log_last_seq);
+	flash_log_start();
 	Serial.println("\n=================================================");
 	Serial.printf("[DEBUG] setup() running on core %d\n", DROPBOX_CORE_ID());
+	if (flash_log_ready())
+		Serial.printf("[LOG] Flash log: %lu KB, boot #%lu, last seq %lu\n",
+			      (unsigned long)(flash_log_capacity_bytes() / 1024),
+			      (unsigned long)flash_log_boot_number(),
+			      (unsigned long)log_last_seq);
+	else
+		Serial.println("[LOG] Flash log unavailable; RAM ring only");
 #if defined(ARDUINO_ARCH_ESP32)
 	const esp_reset_reason_t boot_reason = esp_reset_reason();
 	const esp_partition_t *run_slot = esp_ota_get_running_partition();
@@ -1110,6 +1128,16 @@ void setup()
 	bcd_init();
 	lcd_init();
 	lcd_show_boot();
+#if DROPBOX_FEATURE_WARP_SENSE
+	if (warp_sense_init())
+		Serial.printf("[WARP] sensor on GPIO %d (switch to GND, idle HIGH)\n",
+			      WARP_SENSE_PIN);
+#endif
+#if DROPBOX_FEATURE_WEFT_SENSE
+	if (weft_sense_init())
+		Serial.printf("[WEFT] sensor on GPIO %d (switch to GND, idle HIGH)\n",
+			      WEFT_SENSE_PIN);
+#endif
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
 	#if !DROPBOX_FEATURE_LCD
 		if (!board_i2c_init()) {
@@ -1254,6 +1282,14 @@ void loop()
 		if (machine_state != ST_JAM)
 			update_outputs(current_pick_index);
 	}
+#if DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE
+	if (sensorNoticeUntilMs &&
+	    (int32_t)(millis() - sensorNoticeUntilMs) >= 0) {
+		sensorNoticeUntilMs = 0;
+		if (machine_state != ST_JAM)
+			update_outputs(current_pick_index);
+	}
+#endif
 	switch (machine_state) {
 	case ST_RUN:
 		hb_pattern(40, 960);
@@ -1274,6 +1310,41 @@ void loop()
 		    current_pick_index + 1);
 	}
 
+#endif
+
+	/* TEST: print each warp/weft switch edge so the input can be checked
+	 * by hand. Remove when the real yarn sensing logic is added. */
+#if DROPBOX_FEATURE_WARP_SENSE
+	static int warp_last = -1;
+	bool warp_active;
+	if (warp_sense_read(&warp_active) && (int)warp_active != warp_last) {
+		warp_last = warp_active;
+		Serial.printf("[WARP] %s\n",
+			      warp_active ? "active (LOW)" : "idle (HIGH)");
+#if DROPBOX_FEATURE_LCD
+		if (machine_state != ST_JAM) {
+			lcd_show_popup("WARP SENSOR",
+				       warp_active ? "INPUT IN" : "INPUT OUT");
+			sensorNoticeUntilMs = millis() + 1200;
+		}
+#endif
+	}
+#endif
+#if DROPBOX_FEATURE_WEFT_SENSE
+	static int weft_last = -1;
+	bool weft_active;
+	if (weft_sense_read(&weft_active) && (int)weft_active != weft_last) {
+		weft_last = weft_active;
+		Serial.printf("[WEFT] %s\n",
+			      weft_active ? "active (LOW)" : "idle (HIGH)");
+#if DROPBOX_FEATURE_LCD
+		if (machine_state != ST_JAM) {
+			lcd_show_popup("WEFT SENSOR",
+				       weft_active ? "INPUT IN" : "INPUT OUT");
+			sensorNoticeUntilMs = millis() + 1200;
+		}
+#endif
+	}
 #endif
 
 	switch (machine_state) {

@@ -86,6 +86,8 @@ void lcd_show_ota_screen(LcdOtaScreen screen);
 void lcd_show_ota_result(bool confirmed);
 /** Draw the notice shown when a design arrives from the web portal. */
 void lcd_show_notice(bool saved);
+/** Show a short popup: title on the first text row, detail below. */
+void lcd_show_popup(const char *title, const char *detail);
 #if DROPBOX_LCD_16X2
 /** Run the 2-line scrolling popup menu and return the chosen 0-based
  *  index, -1 for back, or LCD_MENU_SERVICE. */
@@ -142,6 +144,8 @@ inline void lcd_show_ota_screen(LcdOtaScreen) {}
 inline void lcd_show_ota_result(bool) {}
 /** Ignore the portal notice when LCD support is disabled. */
 inline void lcd_show_notice(bool) {}
+/** Ignore popup requests when LCD support is disabled. */
+inline void lcd_show_popup(const char *, const char *) {}
 #if DROPBOX_LCD_16X2
 /** Report "back" immediately when LCD support is disabled. */
 inline int lcd_menu_select(void) { return -1; }

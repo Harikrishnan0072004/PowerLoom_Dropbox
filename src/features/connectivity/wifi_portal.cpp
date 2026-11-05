@@ -7,6 +7,7 @@
 #include "../../../include/features/display/lcd_driver.h"
 #include "../../../include/features/coils/coil_handling.h"
 #include "../../../include/features/diagnostics/log_buffer.h"
+#include "../../../include/features/diagnostics/log_flash.h"
 #if defined(ARDUINO_ARCH_ESP32) && DROPBOX_FEATURE_WIFI && DROPBOX_FEATURE_OTA
 
 #include <WiFi.h>
@@ -258,6 +259,21 @@ static void handle_save()
 
 	server.send(200, "text/plain",
 		    "Saved. Panel restarts now and joins " + ssid + ".");
+	delay(500);
+	ESP.restart();
+}
+
+static void handle_wifi_reset()
+{
+	Preferences p;
+	p.begin("wifi", false);
+	p.remove("ssid");
+	p.remove("pass");
+	p.end();
+	platform_log_line("[WiFi] saved network cleared, restarting into setup AP");
+
+	server.send(200, "text/plain",
+		    "Network forgotten. Restarting into setup mode.");
 	delay(500);
 	ESP.restart();
 }
@@ -687,15 +703,23 @@ static void handle_upload_done()
 static void handle_panel_logs()
 {
 	server.sendHeader("Cache-Control", "no-store");
-	if (!log_buffer_ready()) {
+	const bool have_ram = log_buffer_ready();
+	const bool have_flash = flash_log_ready();
+	if (!have_ram && !have_flash) {
 		server.send(200, "text/plain; charset=utf-8",
 			    "No panel log ring in this build.");
 		return;
 	}
 
-	uint32_t since = log_buffer_first_seq();
+	uint32_t first = have_flash ? flash_log_first_seq() : 0;
+	if (first == 0 && have_ram)
+		first = log_buffer_first_seq();
+
+	uint32_t since = first;
 	if (server.hasArg("since"))
 		since = (uint32_t)strtoul(server.arg("since").c_str(), nullptr, 10);
+	if (first != 0 && since < first)
+		since = first;
 
 	const size_t chunk = 4096;
 	char *buf = (char *)malloc(chunk);
@@ -704,19 +728,72 @@ static void handle_panel_logs()
 		return;
 	}
 
-	server.sendHeader("X-Log-Next", String(log_buffer_next_seq()));
+	const uint32_t end =
+	    have_ram ? log_buffer_next_seq() : flash_log_last_seq() + 1;
+	server.sendHeader("X-Log-Next", String(end));
 	server.setContentLength(CONTENT_LENGTH_UNKNOWN);
 	server.send(200, "text/plain; charset=utf-8", "");
 
-	uint32_t next = since;
-	for (;;) {
-		uint32_t read_next = next;
-		const size_t n = log_buffer_read(next, buf, chunk, &read_next);
-		if (n == 0 || read_next == next || !server.client().connected())
+	/* Stored history first, then the lines still only in the RAM ring. */
+	if (have_flash) {
+		for (;;) {
+			uint32_t next = since;
+			const size_t n = flash_log_read(since, buf, chunk, &next);
+			if (n == 0 || next == since || !server.client().connected())
+				break;
+			server.sendContent(buf, n);
+			since = next;
+			delay(1);
+		}
+	}
+
+	if (have_ram) {
+		for (;;) {
+			uint32_t read_next = since;
+			const size_t n =
+			    log_buffer_read(since, buf, chunk, &read_next);
+			if (n == 0 || read_next == since ||
+			    !server.client().connected())
+				break;
+			server.sendContent(buf, n);
+			since = read_next;
+			delay(1); // feed the core-0 idle task while streaming
+		}
+	}
+	server.sendContent("");
+	free(buf);
+}
+
+static void handle_logs_download()
+{
+	server.sendHeader("Cache-Control", "no-store");
+	if (!flash_log_ready()) {
+		server.send(200, "text/plain; charset=utf-8",
+			    "No flash log in this build.");
+		return;
+	}
+
+	const size_t chunk = 4096;
+	char *buf = (char *)malloc(chunk);
+	if (buf == nullptr) {
+		server.send(503, "text/plain", "log buffer busy");
+		return;
+	}
+
+	server.sendHeader("Content-Disposition",
+			  "attachment; filename=panel-log.txt");
+	server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+	server.send(200, "text/plain; charset=utf-8", "");
+
+	uint32_t since = flash_log_first_seq();
+	while (server.client().connected()) {
+		uint32_t next = since;
+		const size_t n = flash_log_read(since, buf, chunk, &next);
+		if (n == 0 || next == since)
 			break;
 		server.sendContent(buf, n);
-		next = read_next;
-		delay(1); // feed the core-0 idle task while streaming a large ring
+		since = next;
+		delay(1);
 	}
 	server.sendContent("");
 	free(buf);
@@ -778,6 +855,7 @@ static void portal_task(void *)
 	server.on("/", HTTP_GET, []() { server.send(200, "text/html", PORTAL_HTML); });
 	server.on("/scan", HTTP_GET, handle_scan);
 	server.on("/save", HTTP_POST, handle_save);
+	server.on("/wifi/reset", HTTP_POST, handle_wifi_reset);
 	server.on("/info", HTTP_GET, handle_info);
 	server.on("/running", HTTP_GET, handle_running);
 	server.on("/design", HTTP_GET, handle_design_get);
@@ -788,6 +866,7 @@ static void portal_task(void *)
 	server.on("/command", HTTP_POST, handle_command);
 	server.on("/command", HTTP_GET, handle_command_status);
 	server.on("/logs", HTTP_GET, handle_panel_logs);
+	server.on("/logs/download", HTTP_GET, handle_logs_download);
 	server.on("/update", HTTP_POST, handle_upload_done, handle_upload_chunk);
 	server.onNotFound(handle_not_found);
 	yield();

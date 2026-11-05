@@ -98,6 +98,16 @@
 #define LCD_ROWS 4
 #endif
 
+/* The S3 warp/weft inputs sit on the I2C pins, and the 20x4 LCD and the
+ * run-state EEPROM both drive that bus. Refuse the combination instead of
+ * silently breaking the sensor reads. */
+#if defined(WARP_SENSE_PIN) && \
+    (DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE) && \
+    (DROPBOX_FEATURE_RUNSTATE_EEPROM ||                           \
+     (DROPBOX_FEATURE_LCD && !DROPBOX_LCD_16X2))
+#error "Warp/weft sensors use the I2C pins: build with RUNSTATE_EEPROM=0 and the 16x2 LCD (or LCD=0)"
+#endif
+
 /* bcd_pins[] is an array, so this one stays a flag check: on every board
  * that wires a 16x2 today the BCD pins overlap the LCD lines. */
 #if DROPBOX_LCD_16X2 && DROPBOX_FEATURE_BCD_DISPLAY
@@ -107,6 +117,8 @@
 #define KP_ROWS 4
 #define KP_COLS 4
 #define KEY_DEBOUNCE_MS 25
+/* Mechanical switch used in place of the IR yarn sensor; the IR needs none. */
+#define SENSE_DEBOUNCE_MS 15
 #define KEY_REPEAT_DELAY_MS 500
 #define KEY_REPEAT_RATE_MS 120
 

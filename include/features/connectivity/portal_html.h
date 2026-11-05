@@ -1,6 +1,6 @@
 // The web page served by wifi_portal.cpp at "/".
 // Scope: machine status, firmware update (OTA), Wi-Fi setup. Those are the endpoints this build
-// actually implements: /running, /info, /scan, /save, /update. /menu, /command, /link and /logs are
+// actually implements: /running, /info, /scan, /save, /wifi/reset, /update. /menu, /command, /link and /logs are
 // stubs in this firmware, so the Log page is a placeholder and there is no File Manager or controls.
 // One document, one <section> per screen: Running, Menu, Current design, New design, Firmware,
 // Wi-Fi and Log. Only one section is visible at a time and data-go buttons switch between them.
@@ -305,6 +305,8 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
 }
 body[data-theme="dark"] .btn { background: #2c2c2e; }
 .btn.primary { background: var(--accent); border-color: transparent; color: #fff; box-shadow: none; }
+.btn.danger { color: #d70015; }
+body[data-theme="dark"] .btn.danger { color: #ff453a; }
 .btn:active { filter: brightness(.93); }
 .btn:disabled { opacity: .5; cursor: default; filter: none; }
 
@@ -612,6 +614,10 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <button id="savebtn" class="btn primary" type="button">Save and restart</button>
     </div>
     <p class="note" id="wifinote">Saving makes the drop box restart and join the chosen network. The access point stays available.</p>
+    <div class="stack">
+      <button id="wifireset" class="btn danger" type="button">Reset Wi-Fi</button>
+    </div>
+    <p class="note" id="resetnote">Reset forgets the saved network and restarts the drop box into setup mode.</p>
   </section>
 
   <section class="page hidden" id="page-log">
@@ -624,9 +630,10 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <span class="logspacer"></span>
       <button id="logpause" class="lbtn" type="button" aria-pressed="false">Pause</button>
       <button id="logclear" class="lbtn" type="button">Clear</button>
+      <button id="logdownload" class="lbtn" type="button">Download</button>
     </div>
     <pre id="logview" class="logview" aria-live="polite" aria-label="Panel log"></pre>
-    <p class="note" id="lognote">Follows the panel log ring. Pause stops fetching but keeps this view.</p>
+    <p class="note" id="lognote">Live view follows the RAM ring; the last 2 MB is kept in flash and survives a reset.</p>
   </section>
 
   <footer class="foot">PowerLoom Drop Box · Wi-Fi setup and firmware update</footer>
@@ -769,11 +776,11 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
         $("page-log").classList.contains("hidden"))
       return;
     logInflight = true;
+    var pendingSeq = 0;
     var url = logSince > 0 ? "/logs?since=" + logSince : "/logs";
     fetch(url, { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error(String(r.status));
-      var seq = parseInt(r.headers.get("X-Log-Next") || "", 10);
-      if (seq > logSince) logSince = seq;
+      pendingSeq = parseInt(r.headers.get("X-Log-Next") || "", 10);
       return r.text();
     }).then(function (text) {
       if (text.indexOf("No panel log ring") === 0) {
@@ -782,6 +789,9 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
         return;
       }
       logSetState("LIVE");
+      /* Only move the cursor once the whole body arrived, so a dropped
+       * stream (large flash history) is fetched again next poll. */
+      if (pendingSeq > logSince) logSince = pendingSeq;
       logAppend(text);
     }).catch(function () {
       logSetState("OFFLINE", "offline");
@@ -801,6 +811,10 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
   $("logclear").addEventListener("click", function () {
     logLines = [];
     $("logview").textContent = "";
+  });
+
+  $("logdownload").addEventListener("click", function () {
+    window.location.href = "/logs/download";
   });
 
   var DESIGN_COLORS_DEFAULT = ["#e05252", "#e0a52c", "#3d7bd6", "#2fa36b"];
@@ -1029,6 +1043,24 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("wifinote").textContent = "Save failed. Check the connection and try again.";
       $("wifinote").className = "note err";
       btn.disabled = false;
+    });
+  });
+
+  $("wifireset").addEventListener("click", function () {
+    if (!window.confirm("Forget the saved Wi-Fi network and restart the drop box?")) return;
+    var btn = $("wifireset");
+    btn.disabled = true;
+    btn.textContent = "Resetting\u2026";
+    $("resetnote").className = "note";
+    $("resetnote").textContent = "Resetting\u2026";
+    fetch("/wifi/reset", { method: "POST" }).then(function (r) {
+      return r.text();
+    }).then(function (text) {
+      $("resetnote").textContent = text;
+      btn.textContent = "Restarting\u2026";
+    }).catch(function () {
+      $("resetnote").textContent = "Reset sent. The drop box is restarting into setup mode.";
+      btn.textContent = "Restarting\u2026";
     });
   });
 

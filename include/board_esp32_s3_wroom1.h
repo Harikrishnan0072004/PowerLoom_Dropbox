@@ -7,11 +7,15 @@
 #define DROPBOX_BOARD_HAS_BLE 0
 #define DROPBOX_BOARD_HAS_OTA 1
 #define DROPBOX_BOARD_HAS_USB_MASS_STORAGE 0
-#define DROPBOX_BOARD_HAS_WARP_SENSE 0
-#define DROPBOX_BOARD_HAS_WEFT_SENSE 0
+#define DROPBOX_BOARD_HAS_WARP_SENSE 1
+#define DROPBOX_BOARD_HAS_WEFT_SENSE 1
 
 #define SAFETY_SWITCH 6
-#define ENCODER_SWITCH 7
+#define ENCODER_SWITCH 44//7
+/* Warp/weft yarn sensors. GPIO 8/9 are the I2C pins, so the run-state EEPROM
+ * and the I2C 20x4 LCD must be off in any build that enables these. */
+#define WARP_SENSE_PIN 8
+#define WEFT_SENSE_PIN 9
 #define COIL_A 12
 #define COIL_B 11
 #define HB_LED 10

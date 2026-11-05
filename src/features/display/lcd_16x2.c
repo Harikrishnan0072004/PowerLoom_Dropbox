@@ -67,11 +67,13 @@ void lcd_clear(void)
 
 void lcd_init(void)
 {
-	/* The panel is parallel, but the I2C bus is shared with the rest of
-	 * the firmware (EEPROM, scan), so it is brought up here like the
-	 * 20x4 driver does. */
+	/* The panel is parallel, but the I2C bus is still shared with the
+	 * run-state EEPROM and the boot scan. When that is off, the bus pins
+	 * belong to the warp/weft sense inputs and must stay untouched. */
+#if DROPBOX_FEATURE_RUNSTATE_EEPROM
 	if (!board_i2c_init())
 		platform_log_line("[I2C] init failed");
+#endif
 
 	platform_pin_output(LCD_PIN_RS);
 	platform_pin_output(LCD_PIN_E);
@@ -347,6 +349,12 @@ void lcd_show_notice(bool saved)
 {
 	lcd16_center_line(0, "");
 	lcd16_center_line(1, saved ? "\x01 DESIGN SAVED" : "DESIGN APPLIED");
+}
+
+void lcd_show_popup(const char *title, const char *detail)
+{
+	lcd16_center_line(0, title);
+	lcd16_center_line(1, detail);
 }
 
 void lcd_cursor_show(uint8_t col, uint8_t row)

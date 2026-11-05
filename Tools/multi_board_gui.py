@@ -46,11 +46,14 @@ DROPBOX_FEATURES = [
 
 _BASIC_ON = {"LCD", "KEYPAD", "HEARTBEAT", "BCD_DISPLAY", "ENCODER_SENSOR", "COILS",
              "DESIGN_STORAGE", "RUNSTATE_EEPROM", "FIRMWARE_VERSION"}
-_TRACE_ONLY = {"DROPBOX_FEATURE_LCD_VERBOSE_LOG"}
+# Warp/weft sense share the S3 I2C pins, so they stay opt-in: the presets
+# leave them off and the checkbox turns them on for a test build.
+_OFF_BY_DEFAULT = {"DROPBOX_FEATURE_LCD_VERBOSE_LOG", "DROPBOX_FEATURE_WARP_SENSE",
+                   "DROPBOX_FEATURE_WEFT_SENSE"}
 MODEL_PRESETS = {
     "basic": {f: int(f.replace("DROPBOX_FEATURE_", "") in _BASIC_ON) for f in DROPBOX_FEATURES},
-    "advanced": {f: int(f not in _TRACE_ONLY) for f in DROPBOX_FEATURES},
-    "latest": {f: int(f not in _TRACE_ONLY) for f in DROPBOX_FEATURES},
+    "advanced": {f: int(f not in _OFF_BY_DEFAULT) for f in DROPBOX_FEATURES},
+    "latest": {f: int(f not in _OFF_BY_DEFAULT) for f in DROPBOX_FEATURES},
 }
 
 BOARDS = ["esp32", "esp32s3", "rp2040"]
