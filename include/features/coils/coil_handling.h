@@ -14,7 +14,8 @@ void coil_release(uint8_t pin);
 /** Release only the coils currently energized by a box transition.
  *  Returns what was released: 1 = A, 2 = B, 3 = A+B, 0 = nothing was on. */
 int coil_release_active(void);
-/** Pulse the coil(s) for a box-to-box move: 1-2 = A, 2-3 = A+B, 3-4 = B.
+/** Pulse the coil(s) for a box-to-box move: 1-2 = A, 3-4 = A, 1-3 = B,
+ *  2-4 = B, 2-3 = A+B, 1-4 = A+B.
  *  Returns the pulse as a bit mask: 1 = A, 2 = B, 3 = A+B, 0 = no pulse. */
 int coil_apply_transition(int from_box, int to_box);
 enum {

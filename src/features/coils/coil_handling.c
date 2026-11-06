@@ -36,10 +36,17 @@ int coil_apply_transition(int from_box, int to_box)
 
 	if (lo == BOX_1 && hi == BOX_2) {
 		pulse_a = true;
+	} else if (lo == BOX_3 && hi == BOX_4) {
+		pulse_a = true;
+	} else if (lo == BOX_1 && hi == BOX_3) {
+		pulse_b = true;
+	} else if (lo == BOX_2 && hi == BOX_4) {
+		pulse_b = true;
 	} else if (lo == BOX_2 && hi == BOX_3) {
 		pulse_a = true;
 		pulse_b = true;
-	} else if (lo == BOX_3 && hi == BOX_4) {
+	} else if (lo == BOX_1 && hi == BOX_4) {
+		pulse_a = true;
 		pulse_b = true;
 	}
 
