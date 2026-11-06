@@ -72,18 +72,23 @@ static uint32_t runstate_checksum(const RunStateRecord *record)
 #if DROPBOX_FEATURE_DESIGN_STORAGE
 const size_t design_storage_bytes = sizeof(DesignStorage);
 
+/* The full record does not fit on the RP2040's 2 KB main stack, and save
+ * and load both run on the loop thread, so they share one static buffer. */
+static DesignStorage design_record;
+
 bool design_save_flash(void)
 {
-	DesignStorage stored = {0};
-	stored.magic = DESIGN_STORAGE_MAGIC;
-	stored.version = DESIGN_STORAGE_VERSION;
-	stored.count = (uint16_t)spec_count;
+	DesignStorage *stored = &design_record;
+	memset(stored, 0, sizeof(*stored));
+	stored->magic = DESIGN_STORAGE_MAGIC;
+	stored->version = DESIGN_STORAGE_VERSION;
+	stored->count = (uint16_t)spec_count;
 	for (int i = 0; i < spec_count; i++) {
-		stored.blocks[i] = design_spec[i];
+		stored->blocks[i] = design_spec[i];
 	}
-	stored.checksum = design_storage_checksum(&stored);
+	stored->checksum = design_storage_checksum(stored);
 
-	board_storage_write(0, &stored, sizeof(stored));
+	board_storage_write(0, stored, sizeof(*stored));
 	if (!board_storage_commit()) {
 		platform_log_line("[FLASH] Save failed");
 		return false;
@@ -97,31 +102,32 @@ bool design_save_flash(void)
 
 bool design_load_flash(void)
 {
-	DesignStorage stored = {0};
-	board_storage_read(0, &stored, sizeof(stored));
+	DesignStorage *stored = &design_record;
+	memset(stored, 0, sizeof(*stored));
+	board_storage_read(0, stored, sizeof(*stored));
 
-	if (stored.magic != DESIGN_STORAGE_MAGIC ||
-	    stored.version != DESIGN_STORAGE_VERSION || stored.count == 0 ||
-	    stored.count > MAX_BLOCKS ||
-	    stored.checksum != design_storage_checksum(&stored)) {
+	if (stored->magic != DESIGN_STORAGE_MAGIC ||
+	    stored->version != DESIGN_STORAGE_VERSION || stored->count == 0 ||
+	    stored->count > MAX_BLOCKS ||
+	    stored->checksum != design_storage_checksum(stored)) {
 		return false;
 	}
 
 	int total = 0;
-	for (int i = 0; i < stored.count; i++) {
-		if (stored.blocks[i].box < 1 || stored.blocks[i].box > 4 ||
-		    stored.blocks[i].picks <= 0 ||
-		    stored.blocks[i].picks > MAX_PICKS_PER_BLOCK) {
+	for (int i = 0; i < stored->count; i++) {
+		if (stored->blocks[i].box < 1 || stored->blocks[i].box > 4 ||
+		    stored->blocks[i].picks <= 0 ||
+		    stored->blocks[i].picks > MAX_PICKS_PER_BLOCK) {
 			return false;
 		}
-		total += stored.blocks[i].picks;
+		total += stored->blocks[i].picks;
 		if (total > MAX_PICKS_TOTAL)
 			return false;
 	}
 
-	spec_count = stored.count;
+	spec_count = stored->count;
 	for (int i = 0; i < spec_count; i++) {
-		design_spec[i] = stored.blocks[i];
+		design_spec[i] = stored->blocks[i];
 	}
 
 	platform_log("[FLASH] Design loaded (%d blocks, %d picks)\n",

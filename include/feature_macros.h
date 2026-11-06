@@ -124,18 +124,25 @@
 
 #define SIMULATION_RPM 60
 
-#define MAX_BLOCKS 500
-#define MAX_PICKS_PER_BLOCK 4000
+#define MAX_PICKS_PER_BLOCK 9999
 /* Each pick costs 5 static bytes across the box and position tables. The
  * classic ESP32 keeps those tables in a 124 KB DRAM region: 9999 picks
  * overflow it, so it stops at 6000 and leaves ~14 KB for the rest of the
- * firmware. The S3 and RP2040 have room for the full range. */
+ * firmware. The S3 and RP2040 have room for the full range.
+ *
+ * A block costs 4 bytes in each of four RAM arrays, so 500 blocks is what
+ * the ~14 KB margin on the classic ESP32 can still afford. The RP2040
+ * EEPROM region is one 4 KB flash sector, which holds 1018 blocks; 999
+ * also keeps "S999 BOX1 X 9999" inside the 16-column 16x2 display. */
 #if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) || \
 	defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
+#define MAX_BLOCKS 999
 #define MAX_PICKS_TOTAL 9999
 #else
+#define MAX_BLOCKS 500
 #define MAX_PICKS_TOTAL 6000
 #endif
 
 #define DESIGN_STORAGE_MAGIC 0x544C5431UL
-#define DESIGN_STORAGE_VERSION 2
+/* v3: the block count is board-dependent, so v2 records no longer fit. */
+#define DESIGN_STORAGE_VERSION 3

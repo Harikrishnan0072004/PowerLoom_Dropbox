@@ -209,12 +209,12 @@
  0 |B:2(120/448)   R|
  1 |T[125/448]     2|
 
- 0 |B:1(1200/4000) R|
+ 0 |B:1(1200/9999) R|
  1 |T[1201/1248]   2|
 
  Widest possible values, stopped:
 
- 0 |B:4(4000/4000) S|
+ 0 |B:4(9999/9999) S|
  1 |T[9999/9999]   1|
 
  Invalid pick:
@@ -386,14 +386,14 @@
  1 |                |
 
  Digits replace the cell under the cursor, then the cursor steps
- right. OK stores the block: rejects 0, >4000, the 500-block limit
- and any total over 9999. The saved line stays and the next block
- appears below with its BOX cell blinking:
+ right. OK stores the block: rejects 0, >9999, the 999-block limit
+ (500 on classic) and any total over 9999 (6000 on classic). The saved
+ line stays and the next block appears below with its BOX cell blinking:
 
  0 |S1 BOX2[45  ]   |
  1 |S2 BOX_[    ]   |
 
- A three-digit set number still fits: "S500 BOX1[4000]" is
+ A three-digit set number still fits: "S999 BOX1[9999]" is
  15 of the 16 columns. The running total is no longer shown; the
  limits are still enforced when OK is pressed.
 
@@ -519,11 +519,11 @@
 ----------------------------------------------------------------
  20x4  (LCD_ROW_ERROR = 3, then caller redraws)
 
- 3 |Max 4000 picks      |
+ 3 |Max 9999 picks      |
 
  16x2  (LCD_ROW_ERROR = 1, then caller redraws)
 
- 1 |Max 4000 picks  |
+ 1 |Max 9999 picks  |
 
  The hardware cursor is switched off first, so the blink does not
  sit on top of the message.
@@ -531,7 +531,7 @@
  Possible messages:
    "EMPTY - add a block"      (19 -> "EMPTY - add a bl")
    "BOX must be 1-4"          (14, fits 16)
-   "Max 4000 picks"           (14, fits 16)
+   "Max 9999 picks"           (14, fits 16)
    "Picks must be > 0"        (17 -> "Picks must be > ")
    "Block limit reached"      (19 -> "Block limit reac")
    "Over 9999 pick limit"     (20 -> "Over 9999 pick l")
@@ -785,7 +785,7 @@
  [x] #14 design loaded: sets/picks on row 1 both sizes
  [ ] #12 16x2 has no legend row, so no key hints are drawn
  [ ] #12 a reviewed block has no marker; the block number is the cue
- [x] #12 three-digit set number fits (S500 BOX1[4000] = 15)
+ [x] #12 three-digit set number fits (S999 BOX1[9999] = 15)
  [x] #17 OTA confirm: no ESC hint (hints removed by design)
  [ ] #21 "Do not power off" invisible during flash
  [x] #10 design view: page counter and key hint removed (both panels)
