@@ -307,8 +307,9 @@ static void design_row_fill(LcdDesignRow *row, int block, int box,
  * much idle time the blocks entered so far are saved as if OK was pressed. */
 #define DESIGN_ENTRY_TIMEOUT_MS 120000UL
 
-/** Collect a replacement pattern from the operator and save it. */
-void program_design(int start_view)
+/** Collect a replacement pattern from the operator and save it.
+ *  Returns false when the operator cancelled; the design is unchanged. */
+bool program_design(int start_view)
 {
 	int view = -1;          /* -1 = working block, else reviewed index */
 	int new_box = 0;
@@ -550,7 +551,7 @@ void program_design(int start_view)
 					    "previous design kept");
 					lcd_show_design_cancelled();
 					delay(900);
-					return;
+					return false;
 				}
 				dirty = true;
 			} else if (k >= '0' && k <= '9') {
@@ -687,6 +688,7 @@ void program_design(int start_view)
 	if (!saved)
 		ui_error("FLASH SAVE FAILED");
 	delay(1500);
+	return true;
 }
 
 /** Show the active design one block per step; OK edits the top block. */
@@ -959,13 +961,21 @@ void run_menu()
 			design_view();
 			dirty = true;
 		} else if (k == '2') {
-			program_design(-1);
+			if (!program_design(-1)) {
+				/* Cancelled: the design and run position are
+				 * untouched, so stay in the menu like the
+				 * current-design view does. */
+				dirty = true;
+				continue;
+			}
 			if (!decompress_pattern()) {
 				lcd_show_design_error("Using default");
 				delay(1200);
 				design_load_default();
 				decompress_pattern();
 			}
+			/* The new design is live from pick 1; keep the menu
+			 * open like the current-design view does after a save. */
 			current_pick_index = 0;
 			picks_woven = 0;
 			virtual_crank_angle = 0;
@@ -973,7 +983,8 @@ void run_menu()
 			last_switch_state = sensor_encoder_is_high();
 			mark_run_state_dirty();
 			update_outputs(current_pick_index);
-			return;
+			dirty = true;
+			continue;
 		} else if (k == '3') {
 #if DROPBOX_FEATURE_OTA
 			lcd_show_ota_screen(LCD_OTA_CONFIRM);
