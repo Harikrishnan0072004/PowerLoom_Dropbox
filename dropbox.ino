@@ -1455,6 +1455,13 @@ void loop()
 	case ST_RUN: {
 		char k = keypad_get_key_repeat();
 		if (k == '#') {
+			/* The menu suspends pick handling, so it stays closed
+			 * while the loom is moving. Idle = no pick for 2 s. */
+			if (!loom_idle()) {
+				Serial.println(
+				    "[INPUT REJECTED] menu locked: loom moving");
+				break;
+			}
 			run_menu();
 			virtual_crank_angle = 0;
 			pick_incremented_flag = true;

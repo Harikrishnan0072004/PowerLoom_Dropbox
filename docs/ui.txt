@@ -245,6 +245,9 @@
    A = next pick        B = previous pick
    L = previous box     R = next box
    0 = jump to pick 1   # = open the menu
+ # opens the menu only when the loom is idle (no pick for 2 s); the
+ menu suspends pick handling, so while the loom is moving the key is
+ ignored (serial log only, no LCD message).
  L and R land on the first pick of that block; both wrap, so R on the
  last block returns to block 1. Pressed mid-block, they skip the rest
  of the current block. No coil pulse on the key press: the box change
