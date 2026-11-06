@@ -6,7 +6,8 @@
 #include <string.h>
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-static const uint32_t run_state_magic = 0x54524E31UL;
+/* v2: records carry the coil register and the box-change pending flag. */
+static const uint32_t run_state_magic = 0x54524E32UL;
 static const uint32_t run_state_slot_count =
     (EEPROM_TOTAL_BYTES / EEPROM_PAGE_BYTES) - 1;
 static const uint16_t run_state_test_addr =
@@ -14,6 +15,11 @@ static const uint16_t run_state_test_addr =
 
 static uint32_t run_state_next_slot = 0;
 static uint32_t run_state_next_seq = 1;
+
+/* Coil state mirrored into every record; the edge handler updates it. */
+static bool run_state_pending_box = false;
+static uint8_t run_state_box = 0;
+static uint8_t run_state_prev_box = 0;
 #endif
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
@@ -146,6 +152,13 @@ void mark_run_state_dirty(void)
 	run_state_dirty = true;
 }
 
+void runstate_set_coil_state(bool pending, uint8_t box_set, uint8_t prev_box)
+{
+	run_state_pending_box = pending;
+	run_state_box = box_set;
+	run_state_prev_box = prev_box;
+}
+
 EepromSelfTestResult eeprom_self_test(void)
 {
 	const uint8_t pattern[8] = {0xA5, 0x5A, 0x3C, 0xC3,
@@ -184,7 +197,9 @@ bool runstate_save(void)
 	record.pick_index = current_pick_index;
 	record.picks_woven = picks_woven;
 	record.state = (uint8_t)machine_state;
-	record._pad[0] = record._pad[1] = record._pad[2] = 0;
+	record.flags = run_state_pending_box ? RUN_STATE_FLAG_BOX_PENDING : 0;
+	record.box_set = run_state_box;
+	record.prev_box = run_state_prev_box;
 	record.checksum = runstate_checksum(&record);
 
 	const uint16_t address =
@@ -205,12 +220,18 @@ bool runstate_save(void)
 	return true;
 }
 
-RunStateLoadResult runstate_load_latest(void)
+RunStateLoadResult runstate_load_latest(RunStateInfo *info)
 {
     RunStateRecord best = {0};
     bool have_best = false;
     bool read_failed = false;
     uint32_t best_slot = 0;
+
+    if (info != NULL) {
+        info->pending_box_change = false;
+        info->box_set = 0;
+        info->prev_box = 0;
+    }
 
     for (uint32_t slot = 0; slot < run_state_slot_count; slot++) {
         RunStateRecord record;
@@ -241,6 +262,9 @@ RunStateLoadResult runstate_load_latest(void)
             "[EEPROM] no valid run-state record found; starting fresh");
         run_state_next_slot = 0;
         run_state_next_seq = 1;
+        run_state_pending_box = false;
+        run_state_box = 0;
+        run_state_prev_box = 0;
         return RUNSTATE_LOAD_NO_RECORD;
     }
 
@@ -248,10 +272,21 @@ RunStateLoadResult runstate_load_latest(void)
     picks_woven = best.picks_woven;
     run_state_next_slot = (best_slot + 1) % run_state_slot_count;
     run_state_next_seq = best.seq + 1;
+    run_state_pending_box =
+        (best.flags & RUN_STATE_FLAG_BOX_PENDING) != 0;
+    run_state_box = best.box_set;
+    run_state_prev_box = best.prev_box;
+    if (info != NULL) {
+        info->pending_box_change = run_state_pending_box;
+        info->box_set = best.box_set;
+        info->prev_box = best.prev_box;
+    }
     platform_log(
-        "[EEPROM] resumed at pick %d, %ld woven (slot %lu, seq %lu)\n",
-        current_pick_index + 1, picks_woven, (unsigned long)best_slot,
-        (unsigned long)best.seq);
+        "[EEPROM] resumed at pick %d, %ld woven, BOX %d%s "
+        "(slot %lu, seq %lu)\n",
+        current_pick_index + 1, picks_woven, (int)best.box_set,
+        run_state_pending_box ? " [box change pending]" : "",
+        (unsigned long)best_slot, (unsigned long)best.seq);
     return RUNSTATE_LOAD_FOUND;
 }
 #endif

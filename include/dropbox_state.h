@@ -26,9 +26,15 @@ typedef struct RunStateRecord {
 	int32_t pick_index;
 	long picks_woven;
 	uint8_t state;
-	uint8_t _pad[3];
+	uint8_t flags;
+	uint8_t box_set;
+	uint8_t prev_box;
 	uint32_t checksum;
 } RunStateRecord;
+
+/* flags bit 0: a coil was energized for a box change that has not reached the
+ * sensor release point yet; boot must decide whether to keep or rewind it. */
+#define RUN_STATE_FLAG_BOX_PENDING 0x01
 
 typedef enum MachineState { ST_RUN, ST_JAM } MachineState;
 

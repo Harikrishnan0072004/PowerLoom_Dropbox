@@ -1036,6 +1036,8 @@ void update_outputs(int pattern_index)
 
 /* Last box applied to the coils; set from the display at boot. */
 static int box_set = -1;
+/* True between a coil charge and the sensor release that confirms it. */
+static bool box_change_pending = false;
 
 /* Coil bit mask (1 = A, 2 = B) -> name used in the serial log. */
 static const char *coil_label(int bits)
@@ -1053,15 +1055,16 @@ static const char *coil_label(int bits)
 }
 
 /* Apply the reference move logic when the screen box differs from the box
- * last sent to the coils. Runs only on the HIGH->LOW edge. */
-static void apply_wanted_box(void)
+ * last sent to the coils. Runs only on the HIGH->LOW edge.
+ * Returns the coil mask that was energized (0 = no coil charged). */
+static int apply_wanted_box(void)
 {
 	if (total_picks <= 0)
-		return;
+		return 0;
 
 	const int wanted = shuttle_pattern[current_pick_index];
 	if (wanted == box_set)
-		return;
+		return 0;
 
 	coil_release_active();
 	const int bits = coil_apply_transition(box_set, wanted);
@@ -1069,6 +1072,7 @@ static void apply_wanted_box(void)
 	Serial.printf("[BOX] coil %d -> %d  %s\n", box_set, wanted,
 		      coil_label(bits));
 	box_set = wanted;
+	return bits;
 }
 
 /** Jump to the first pick of the next (+1) or previous (-1) block.
@@ -1303,9 +1307,11 @@ const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	/* Restore position only; every boot starts in ST_RUN. */
 bool no_saved_position = false;
 bool eeprom_read_failed = false;
+int restored_box = 0;
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM
-switch (runstate_load_latest()) {
+RunStateInfo run_info;
+switch (runstate_load_latest(&run_info)) {
 case RUNSTATE_LOAD_FOUND:
     if (current_pick_index < 0 ||
         current_pick_index >= total_picks) {
@@ -1313,7 +1319,24 @@ case RUNSTATE_LOAD_FOUND:
                    "this design; resetting to pick 1");
         current_pick_index = 0;
         picks_woven = 0;
+    } else if (run_info.pending_box_change) {
+        /* The release after the coil charge was never recorded, so the
+         * box position is unknown. Rewind one pick; the next HIGH->LOW
+         * edge repeats the same box transition. */
+        current_pick_index = current_pick_index > 0
+                                 ? current_pick_index - 1
+                                 : total_picks - 1;
+        if (picks_woven > 0)
+            picks_woven--;
+        restored_box = run_info.prev_box;
+        Serial.printf("[RECOVER] box change not confirmed; rewound "
+                      "to pick %d BOX %d\n",
+                      current_pick_index + 1, restored_box);
+    } else {
+        restored_box = run_info.box_set;
     }
+    if (restored_box < 1 || restored_box > 4)
+        restored_box = 0;
     break;
 
 case RUNSTATE_LOAD_NO_RECORD:
@@ -1338,10 +1361,15 @@ last_switch_state = sensor_encoder_is_high();
 mark_run_state_dirty();
 update_outputs(current_pick_index);
 
-/* Seed the coil register from the resumed pick; no coil is pulsed here. */
-box_set = shuttle_pattern[current_pick_index];
+/* Seed the coil register from the resumed box; no coil is pulsed here. */
+if (restored_box > 0)
+	box_set = restored_box;
+else
+	box_set = shuttle_pattern[current_pick_index];
+runstate_set_coil_state(false, (uint8_t)box_set, (uint8_t)box_set);
+box_change_pending = false;
 Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
-	      total_picks, shuttle_pattern[current_pick_index]);
+	      total_picks, box_set);
 
 if (eeprom_read_failed) {
     lcd_show_status_line("EEprom read failed");
@@ -1536,8 +1564,13 @@ void loop()
 				picks_woven++;
 				mark_run_state_dirty();
 
-				apply_wanted_box();
+				const int prev_box = box_set;
+				const int coil_bits = apply_wanted_box();
 				update_outputs(current_pick_index);
+				box_change_pending = coil_bits != 0;
+				runstate_set_coil_state(box_change_pending,
+							(uint8_t)box_set,
+							(uint8_t)prev_box);
                  
 				#if DROPBOX_FEATURE_RUNSTATE_EEPROM
 				if (run_state_dirty && runstate_save()) {
@@ -1551,6 +1584,18 @@ void loop()
 			if (released)
 				Serial.printf("[COIL] released %s\n",
 					      coil_label(released));
+#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+			/* Record the release: this is the only proof that the
+			 * box change finished, so boot must not rewind it. */
+			if (box_change_pending) {
+				box_change_pending = false;
+				runstate_set_coil_state(false,
+							(uint8_t)box_set,
+							(uint8_t)box_set);
+				if (runstate_save())
+					run_state_dirty = false;
+			}
+#endif
 		}
 		last_switch_state = cur;
 #endif
