@@ -243,9 +243,9 @@
 
  Keys in the run screen (both panels):
    A = next pick        B = previous pick
-   5 = previous box     6 = next box
+   L = previous box     R = next box
    0 = jump to pick 1   # = open the menu
- 5 and 6 land on the first pick of that block; both wrap, so 6 on the
+ L and R land on the first pick of that block; both wrap, so R on the
  last block returns to block 1. Pressed mid-block, they skip the rest
  of the current block. No coil pulse on the key press: the box change
  goes out on the next sensor edge.
@@ -327,10 +327,10 @@
 
 ----------------------------------------------------------------
  10. DESIGN VIEW
-     code: dropbox.ino:604-638 (paging, keys)
-           lcd_show_design_page() lcd_16x2.c:282 / lcd_20x4.c:355
+     code: dropbox.ino:692-733 (stepping, edit, keys)
+           lcd_show_design_page() lcd_16x2.c:284 / lcd_20x4.c:355
 ----------------------------------------------------------------
- 20x4  (2 blocks per page)
+ 20x4  (one block per step; the top block is the one OK edits)
 
  0 |S1 BOX1 X  48       |
  1 |S2 BOX3 X 120       |
@@ -339,9 +339,10 @@
 
  NOTE: rows 2-3 are blank; there is no page counter and no key
        hint on the panel.
- Keys: A = next page, B = previous page, ESC = back.
+ Keys: A = previous block, B = next block,
+       OK = edit the top block, ESC = back.
 
- Last page with an odd block count:
+ Last block (the line below is blank):
 
  0 |S5 BOX2 X  60       |
  1 |                    |
@@ -355,10 +356,17 @@
 
  NOTE: 16x2 shows the same two blocks; rows 2-3 do not exist.
 
+ OK opens the block editor on the top block with the same cursor
+ movement and keys as a new design (section 11/12). Edits are
+ written to the design only as each line is confirmed with OK; ESC
+ on the working line leaves without saving. When the editor closes,
+ the active pattern is rebuilt and the run keeps the current pick
+ (it only falls back to pick 1 if the pattern became shorter).
+
 
 ----------------------------------------------------------------
  11. PROGRAM DESIGN - WORKING LINE
-     code: dropbox.ino:304-601 (app state/keys)
+     code: dropbox.ino:311-690 (app state/keys)
            lcd_16x2.c:380, lcd_20x4.c:467 (screen)
 ----------------------------------------------------------------
  16x2
@@ -394,23 +402,31 @@
  3 |                    |
 
  Keys: 1-4 = box, 0-9 = picks, OK = save, ESC = delete digit / back,
-       L/R = move inside the line, then one block at a time.
+       L/R = move inside the line, A/B = one block at a time.
 
    L = left inside the picks; at the first cell it moves to the BOX
        cell
    R = right inside the picks; on the last typed digit it moves to
-       the next block. On the working BOX cell it moves into the
-       picks; on a reviewed BOX cell it moves to the next block.
+       the next block. On any BOX cell it moves into the picks.
+   A = up to the previous block line (from the working line, the
+       last saved block); the cursor lands on that line's BOX cell
+   B = down to the next block line, again on its BOX cell; from the
+       last saved block it returns to the working line's BOX cell.
+       The working line keeps its unfinished digits while the list
+       is open.
    OK on the BOX cell of the working line = finish the program
        (needs at least one saved block)
    ESC = delete the digit under the cursor (the digits on its right
        close the gap); on an empty field it moves to the BOX cell;
        on the BOX cell of the working line = cancel
+   After 2 minutes with no key, the blocks entered so far are saved
+       and the program closes, as if OK was pressed on the working
+       BOX cell. An empty screen keeps waiting.
 
 
 ----------------------------------------------------------------
  12. PROGRAM DESIGN - REVIEW
-     code: dropbox.ino:304-601 (app state/keys)
+     code: dropbox.ino:311-690 (app state/keys)
            lcd_16x2.c:380, lcd_20x4.c:467 (screen)
 ----------------------------------------------------------------
  The block under the cursor is row 0; the block after it is row 1.
@@ -439,9 +455,11 @@
  with any digits already typed there put back.
 
  While reviewing: 1-4 change that block's box, digits replace the
- picks, OK re-saves it (limits re-checked) and returns to the
- working line, ESC deletes one digit per press (never the whole
- field), and ESC on an empty field leaves the review without saving.
+ picks, OK re-saves it (limits re-checked) and moves to the next
+ block line's BOX cell; from the last saved block it returns to the
+ working line's BOX cell. ESC deletes one digit per press (never the
+ whole field), and ESC on an empty field leaves the review without
+ saving.
 
  NOTE: 16x2 has no legend row; the blinking cursor is the only
        position cue.

@@ -125,8 +125,17 @@
 #define SIMULATION_RPM 60
 
 #define MAX_BLOCKS 500
-#define MAX_PICKS_TOTAL 9999
 #define MAX_PICKS_PER_BLOCK 4000
+/* Each pick costs 5 static bytes across the box and position tables. The
+ * classic ESP32 keeps those tables in a 124 KB DRAM region: 9999 picks
+ * overflow it, so it stops at 6000 and leaves ~14 KB for the rest of the
+ * firmware. The S3 and RP2040 have room for the full range. */
+#if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) || \
+	defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
+#define MAX_PICKS_TOTAL 9999
+#else
+#define MAX_PICKS_TOTAL 6000
+#endif
 
 #define DESIGN_STORAGE_MAGIC 0x544C5431UL
 #define DESIGN_STORAGE_VERSION 2

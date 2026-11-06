@@ -303,8 +303,12 @@ static void design_row_fill(LcdDesignRow *row, int block, int box,
 		row->picks[i] = picks[i];
 }
 
+/* The operator can walk away with the working line still open; after this
+ * much idle time the blocks entered so far are saved as if OK was pressed. */
+#define DESIGN_ENTRY_TIMEOUT_MS 120000UL
+
 /** Collect a replacement pattern from the operator and save it. */
-void program_design()
+void program_design(int start_view)
 {
 	int view = -1;          /* -1 = working block, else reviewed index */
 	int new_box = 0;
@@ -318,6 +322,7 @@ void program_design()
 	bool pending_focus = true;
 	bool dirty = true;
 	char line[LCD_COLS + 1];
+	uint32_t lastKeyMs = millis();
 
 	int previous_count = spec_count;
 	static PatternBlock previous_spec[MAX_BLOCKS];
@@ -327,9 +332,20 @@ void program_design()
 	coil_release_active();
 	display_box_number(-1);
 
-	spec_count = 0;
-	Serial.println("\n[PROGRAM MODE] 1-4=box  0-9=picks  L/R=cursor+blk  "
-		       "#=ok  *=del/cancel");
+	if (start_view >= 0 && start_view < spec_count) {
+		/* Edit mode: open on the chosen block, same keys as entry. */
+		view = start_view;
+		edit_box = design_spec[view].box;
+		design_field_set(field, design_spec[view].picks);
+		box_focus = true;
+		cursor = 0;
+		Serial.println(
+		    "\n[PROGRAM MODE] edit -- same keys as new design");
+	} else {
+		spec_count = 0;
+		Serial.println("\n[PROGRAM MODE] 1-4=box  0-9=picks  "
+			       "L/R=cursor+blk  #=ok  *=del/cancel");
+	}
 
 	while (true) {
 		if (dirty) {
@@ -382,7 +398,93 @@ void program_design()
 
 		char k = keypad_get_key();
 		if (k == 0) {
+			if ((uint32_t)(millis() - lastKeyMs) >=
+			    DESIGN_ENTRY_TIMEOUT_MS) {
+				/* Keep the block still on screen if it is valid,
+				 * then leave through the normal save path. */
+				if (!box_focus) {
+					const int picks =
+					    design_field_value(field);
+					const int stored =
+					    view >= 0
+						? design_spec[view].picks
+						: 0;
+
+					if (picks > 0 &&
+					    picks <= MAX_PICKS_PER_BLOCK &&
+					    (view >= 0 ||
+					     (new_box >= 1 && new_box <= 4 &&
+					      spec_count < MAX_BLOCKS)) &&
+					    design_total_picks() - stored +
+						    picks <=
+						MAX_PICKS_TOTAL) {
+						if (view >= 0) {
+							design_spec[view].box =
+							    (uint8_t)edit_box;
+							design_spec[view].picks =
+							    (uint16_t)picks;
+						} else {
+							design_spec[spec_count]
+							    .box = (uint8_t)new_box;
+							design_spec[spec_count]
+							    .picks =
+							    (uint16_t)picks;
+							spec_count++;
+						}
+					}
+				}
+				if (spec_count > 0) {
+					Serial.println(
+					    "[PROGRAM MODE] idle 2 min -- saving");
+					break;
+				}
+			}
 			delay(1);
+			continue;
+		}
+		lastKeyMs = millis();
+
+		/* A/B step between the block lines; the working line's
+		 * unfinished digits wait in pending while the list is open. */
+		if (k == 'A' || k == 'B') {
+			const int target =
+			    (view >= 0 ? view : spec_count) + (k == 'B' ? 1 : -1);
+
+			if (k == 'A') {
+				if (target >= 0) {
+					if (view < 0) {
+						pending_box = new_box;
+						pending_cursor = cursor;
+						pending_focus = box_focus;
+						for (int i = 0; i < 4; i++)
+							pending[i] = field[i];
+					}
+					view = target;
+					edit_box = design_spec[view].box;
+					design_field_set(
+					    field, design_spec[view].picks);
+					cursor = 0;
+					box_focus = true;
+					dirty = true;
+				}
+			} else if (view >= 0) {
+				if (target < spec_count) {
+					view = target;
+					edit_box = design_spec[view].box;
+					design_field_set(
+					    field, design_spec[view].picks);
+					cursor = 0;
+					box_focus = true;
+				} else {
+					view = -1;
+					new_box = pending_box;
+					cursor = 0;
+					box_focus = true;
+					for (int i = 0; i < 4; i++)
+						field[i] = pending[i];
+				}
+				dirty = true;
+			}
 			continue;
 		}
 
@@ -428,33 +530,9 @@ void program_design()
 					dirty = true;
 				}
 			} else if (k == 'R') {
-				if (view >= 0) {
-					if (view + 1 < spec_count) {
-						uint8_t end;
-
-						view++;
-						edit_box =
-						    design_spec[view].box;
-						design_field_set(
-						    field,
-						    design_spec[view].picks);
-						end = design_field_end(field);
-						cursor = end > 0 ? end - 1 : 0;
-						box_focus = false;
-					} else {
-						view = -1;
-						new_box = pending_box;
-						cursor = pending_cursor;
-						box_focus = pending_focus;
-						for (int i = 0; i < 4; i++)
-							field[i] = pending[i];
-					}
-					dirty = true;
-				} else {
-					box_focus = false;
-					cursor = 0;
-					dirty = true;
-				}
+				box_focus = false;
+				cursor = 0;
+				dirty = true;
 			} else if (k == '*') {
 				if (view >= 0) {
 					view = -1;
@@ -546,12 +624,20 @@ void program_design()
 					Serial.printf(
 					    "  updated Blk %2d : BOX %d x %d\n",
 					    view + 1, edit_box, picks);
-					view = -1;
-					new_box = pending_box;
-					cursor = pending_cursor;
-					box_focus = pending_focus;
-					for (int i = 0; i < 4; i++)
-						field[i] = pending[i];
+					if (view + 1 < spec_count) {
+						view++;
+						edit_box = design_spec[view].box;
+						design_field_set(
+						    field,
+						    design_spec[view].picks);
+					} else {
+						view = -1;
+						new_box = pending_box;
+						for (int i = 0; i < 4; i++)
+							field[i] = pending[i];
+					}
+					cursor = 0;
+					box_focus = true;
 				} else {
 					design_spec[spec_count].box = new_box;
 					design_spec[spec_count].picks = picks;
@@ -603,18 +689,16 @@ void program_design()
 	delay(1500);
 }
 
-/** Show the active design two blocks at a time until the operator exits. */
+/** Show the active design one block per step; OK edits the top block. */
 void design_view()
 {
 	int page = 0;
-	int page_count = (spec_count + 1) / 2;
-	if (page_count < 1)
-		page_count = 1;
+	int page_count = spec_count > 0 ? spec_count : 1;
 	bool dirty = true;
 
 	while (true) {
 		if (dirty) {
-			const int first = page * 2;
+			const int first = page;
 			const PatternBlock *block1 =
 			    first < spec_count ? &design_spec[first] : NULL;
 			const PatternBlock *block2 =
@@ -626,17 +710,28 @@ void design_view()
 		}
 
 		char k = keypad_get_key();
-		if (k == '*')
+		if (k == 0) {
+			delay(1);
+			continue;
+		}
+		if (k == '*') {
 			return;
-		else if (k == 'B' && page + 1 < page_count) {
+		} else if (k == '#' && spec_count > 0) {
+			program_design(page);
+			decompress_pattern();
+			if (current_pick_index >= total_picks)
+				current_pick_index = 0;
+			page_count = spec_count > 0 ? spec_count : 1;
+			if (page >= page_count)
+				page = page_count - 1;
+			dirty = true;
+		} else if (k == 'B' && page + 1 < page_count) {
 			page++;
 			dirty = true;
 		} else if (k == 'A' && page > 0) {
 			page--;
 			dirty = true;
 		}
-		if (k == 0)
-			delay(1);
 	}
 }
 
@@ -864,7 +959,7 @@ void run_menu()
 			design_view();
 			dirty = true;
 		} else if (k == '2') {
-			program_design();
+			program_design(-1);
 			if (!decompress_pattern()) {
 				lcd_show_design_error("Using default");
 				delay(1200);
@@ -877,11 +972,7 @@ void run_menu()
 			pick_incremented_flag = true;
 			last_switch_state = sensor_encoder_is_high();
 			mark_run_state_dirty();
-			Serial.println("[I2C] rescan BEFORE first redraw:");
-			i2c_scan();
 			update_outputs(current_pick_index);
-			Serial.println("[I2C] rescan AFTER first redraw:");
-			i2c_scan();
 			return;
 		} else if (k == '3') {
 #if DROPBOX_FEATURE_OTA
@@ -1391,10 +1482,10 @@ void loop()
 			Serial.println("[JOG] jumped to pick 1");
 			update_outputs(current_pick_index);
 			break;
-		} else if (k == '5') {
+		} else if (k == 'L') {
 			jump_block(-1);
 			break;
-		} else if (k == '6') {
+		} else if (k == 'R') {
 			jump_block(+1);
 			break;
 		}

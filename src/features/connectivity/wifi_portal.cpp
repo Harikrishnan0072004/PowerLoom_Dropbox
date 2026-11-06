@@ -335,7 +335,6 @@ static void handle_running()
 	json += "\"set_len\":" + String(set_len) + ",";
 	json += "\"next_box\":" + String(next_box) + ",";
 	json += "\"next_len\":" + String(next_len) + ",";
-	json += "\"nr\":1,\"nc\":1,";
 	json += "\"folder\":\"-\",";
 	json += "\"col\":[";
 	json += "{\"file\":\"-\",\"pick\":" + String(idx + 1) +

@@ -63,11 +63,11 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-.win { max-width: 680px; min-height: 100vh; margin: 0 auto; background: var(--win); }
+.win { display: flex; flex-direction: column; max-width: 680px; min-height: 100vh; margin: 0 auto; background: var(--win); }
 
 /* Title bar */
 .tbar {
@@ -87,7 +87,7 @@ body {
 .tl i:nth-child(2) { background: #febc2e; }
 .tl i:nth-child(3) { background: #28c840; }
 .ttl {
-  font-size: .9rem;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -.01em;
   white-space: nowrap;
@@ -105,7 +105,7 @@ body {
   border-radius: 999px;
   background: var(--fill);
   color: var(--muted);
-  font-size: .66rem;
+  font-size: .78rem;
   font-weight: 700;
   letter-spacing: .07em;
   white-space: nowrap;
@@ -124,7 +124,7 @@ body {
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: .7rem;
+  font-size: .8rem;
   font-weight: 600;
   line-height: 1.3;
   cursor: pointer;
@@ -138,8 +138,8 @@ body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #48484a; 
 .page { padding: 18px 16px 28px; }
 .phead { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; min-height: 30px; }
 .phead > div { min-width: 0; }
-.phead h2 { margin: 0; font-size: 1.32rem; font-weight: 700; letter-spacing: -.02em; }
-.phead .sub { margin: 3px 0 0; color: var(--muted); font-size: .8rem; }
+.phead h2 { margin: 0; font-size: 1.4rem; font-weight: 700; letter-spacing: -.02em; }
+.phead .sub { margin: 3px 0 0; color: var(--muted); font-size: .9rem; }
 .back {
   display: inline-flex;
   align-items: center;
@@ -152,7 +152,7 @@ body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #48484a; 
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-size: .82rem;
+  font-size: .9rem;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -188,7 +188,7 @@ body[data-theme="dark"] .seg button[aria-pressed="true"] { background: #48484a; 
 body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
 .inset-top { display: flex; align-items: center; gap: 8px; padding-bottom: 9px; }
 .inset-top .ilabel {
-  font-size: .67rem;
+  font-size: .78rem;
   font-weight: 700;
   letter-spacing: .09em;
   text-transform: uppercase;
@@ -209,8 +209,8 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   padding: 8px 0;
   border-top: 1px solid var(--hair);
 }
-.irow span { color: var(--muted); font-size: .8rem; }
-.irow b { font-size: .92rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.irow span { color: var(--muted); font-size: .9rem; }
+.irow b { font-size: 1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .meter { height: 3px; margin: 0 0 8px; border-radius: 2px; background: var(--inner); overflow: hidden; }
 .meter i { display: block; width: 0; height: 100%; border-radius: 2px; background: var(--accent); transition: width .25s ease; }
 
@@ -232,13 +232,14 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   border-top: 1px solid var(--hair);
 }
 .kv:first-child { border-top: 0; }
-.kv span { color: var(--muted); font-size: .85rem; }
-.kv b { font-size: .92rem; font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kv span { color: var(--muted); font-size: .92rem; }
+.kv b { font-size: 1rem; font-weight: 600; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 
 /* Tiles and menu rows */
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .tile {
   display: grid;
+  align-content: center;
   gap: 3px;
   min-height: 72px;
   padding: 13px 14px;
@@ -251,8 +252,8 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.tile b { font-size: .98rem; font-weight: 600; }
-.tile span { font-size: .74rem; color: var(--muted); }
+.tile b { font-size: 1.05rem; font-weight: 600; }
+.tile span { font-size: .86rem; color: var(--muted); }
 .tile:active, .row:active, .net:active { background: var(--fill); }
 
 .list { display: grid; gap: 8px; }
@@ -271,7 +272,7 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.row b { font-size: .95rem; font-weight: 600; }
+.row b { font-size: 1.02rem; font-weight: 600; }
 .row .num {
   display: flex;
   align-items: center;
@@ -282,7 +283,7 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   border-radius: 6px;
   background: var(--accent);
   color: #fff;
-  font-size: .72rem;
+  font-size: .8rem;
   font-weight: 700;
 }
 .row .chev { margin-left: auto; color: var(--muted); font-style: normal; font-size: 1.15rem; line-height: 1; }
@@ -297,7 +298,7 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
   background: var(--field);
   color: var(--text);
   font: inherit;
-  font-size: .92rem;
+  font-size: 1rem;
   font-weight: 600;
   cursor: pointer;
   box-shadow: 0 1px 1px rgba(0,0,0,.05);
@@ -341,7 +342,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
   background: var(--inset);
   border: 1px solid var(--line);
   border-radius: 11px;
-  font: .85rem/1.7 ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
+  font: .95rem/1.7 ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", Consolas, monospace;
   overflow-x: auto;
 }
 .design-row { display: flex; align-items: center; gap: 8px; }
@@ -349,7 +350,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
 .chip { flex: 0 0 auto; width: 11px; height: 11px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.14); }
 
 .palette { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 12px; }
-.palette label { display: grid; gap: 6px; font-size: .7rem; font-weight: 600; color: var(--muted); }
+.palette label { display: grid; gap: 6px; font-size: .8rem; font-weight: 600; color: var(--muted); }
 .palette input[type="color"] {
   width: 100%;
   height: 36px;
@@ -364,8 +365,8 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
 .bar { height: 6px; margin-top: 12px; border-radius: 999px; background: var(--inner); overflow: hidden; }
 .bar i { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); transition: width .15s linear; }
 
-.note { margin: 10px 0 0; color: var(--muted); font-size: .8rem; line-height: 1.5; }
-#dstate { font-size: 1.05rem; font-weight: 600; line-height: 1.45; }
+.note { margin: 10px 0 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+#dstate { font-size: 1.15rem; font-weight: 600; line-height: 1.45; }
 .note.warn { color: var(--warn); }
 .note.ok { color: var(--ok); }
 .note.ok::before {
@@ -403,15 +404,15 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.net span { font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; }
-.net b { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.net span { font-size: .98rem; font-weight: 500; overflow-wrap: anywhere; }
+.net b { color: var(--muted); font-size: .86rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.empty { padding: 38px 12px; text-align: center; color: var(--muted); font-size: .86rem; }
-.empty b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1rem; font-weight: 600; }
+.empty { padding: 38px 12px; text-align: center; color: var(--muted); font-size: .95rem; }
+.empty b { display: block; margin-bottom: 4px; color: var(--text); font-size: 1.05rem; font-weight: 600; }
 
 /* Log viewer */
 .logbar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
-.logstate { font-size: .7rem; font-weight: 700; letter-spacing: .07em; color: var(--ok); }
+.logstate { font-size: .8rem; font-weight: 700; letter-spacing: .07em; color: var(--ok); }
 .logstate.paused { color: var(--warn); }
 .logstate.offline { color: var(--err); }
 .logspacer { flex: 1; }
@@ -423,7 +424,7 @@ input:focus, textarea:focus, button:focus-visible { outline: 2px solid rgba(0,12
   background: var(--field);
   color: var(--text);
   font: inherit;
-  font-size: .78rem;
+  font-size: .88rem;
   font-weight: 600;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -439,14 +440,14 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
   color: #d7e3f4;
   border: 1px solid var(--line);
   border-radius: 12px;
-  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   -webkit-overflow-scrolling: touch;
 }
 .logview:empty::before { content: "Waiting for log lines\2026"; color: #6b7a90; }
 
-.foot { max-width: 680px; margin: 0 auto; padding: 14px 16px 26px; color: var(--muted); font-size: .72rem; text-align: center; }
+.foot { margin-top: auto; padding: 14px 16px 26px; color: var(--muted); font-size: .8rem; text-align: center; }
 
 @media (min-width: 720px) {
   body { padding: 24px 16px; }
@@ -462,7 +463,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
   .ttl span { display: none; }
   .tbar { gap: 8px; padding: 9px 10px; }
   .page { padding: 16px 14px 24px; }
-  .phead h2 { font-size: 1.2rem; }
+  .phead h2 { font-size: 1.35rem; }
 }
 </style>
 </head>
@@ -504,16 +505,12 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <div class="irow"><span>Next box</span><b id="lcdnext">— : —</b></div>
     </div>
 
-    <div class="group">
-      <div class="kv"><span>Pattern size</span><b id="size">—</b></div>
-    </div>
-
     <div class="tiles">
       <button class="tile" type="button" data-go="menu">
-        <b>Menu</b><span>Design, firmware, Wi-Fi</span>
+        <b>Menu</b>
       </button>
       <button class="tile" type="button" data-go="log">
-        <b>Log</b><span>Event history</span>
+        <b>Log</b>
       </button>
     </div>
   </section>
@@ -568,7 +565,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <button id="dsave" class="btn primary" type="button">Save design</button>
     </div>
     <p class="note" id="dstate"></p>
-    <p class="note">One block per line: box,picks (box 1–4, max 500 blocks and 9999 picks). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
+    <p class="note">One block per line: box,picks (box 1–4, max <span id="dlim">500 blocks and 9999 picks</span>). Saving rewrites flash, rebuilds the pattern and resets to pick 1. Stop the machine before saving.</p>
   </section>
 
   <section class="page hidden" id="page-firmware">
@@ -711,9 +708,6 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       setMeter("setbar", r.set_pos, r.set_len);
       setMeter("pickbar", col.pick, col.total);
       $("rssi").textContent = dBm(r.router_rssi);
-      $("size").textContent =
-        (typeof r.nr === "number" ? r.nr : "\u2014") + " rows \u00d7 " +
-        (typeof r.nc === "number" ? r.nc : "\u2014") + " cols";
     }).catch(function () {
       setConn(false);
     }).then(function () {
@@ -905,6 +899,9 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("dtotal").textContent =
         (typeof r.total === "number" ? r.total : "\u2014") + " picks / " +
         (typeof r.count === "number" ? r.count : "\u2014") + " blocks";
+      if (typeof r.max_blocks === "number" && typeof r.max_picks === "number")
+        $("dlim").textContent =
+          r.max_blocks + " blocks and " + r.max_picks + " picks";
       var awaiting = r.pending === true;
       if (awaiting)
         designTimer = setTimeout(loadDesign, 500);

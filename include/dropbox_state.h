@@ -95,8 +95,9 @@ int wrap_pick(int i);
 void design_print_serial(void);
 /** Display and log an operator input error. */
 void ui_error(const char *msg);
-/** Collect a replacement pattern from the operator and save it. */
-void program_design(void);
+/** Collect a replacement pattern from the operator and save it.
+ *  start_view -1 = new design; >= 0 = edit that saved block. */
+void program_design(int start_view);
 /** Show the active design until the operator exits. */
 void design_view(void);
 /** Validate and queue a replacement design for the machine loop to apply. */
