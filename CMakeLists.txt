@@ -181,11 +181,15 @@ if(DROPBOX_BUILD_ARDUINO_FIRMWARE)
 		"${CMAKE_CURRENT_BINARY_DIR}/dropbox_sketch.cpp")
 	configure_file(dropbox.ino "${DROPBOX_SKETCH_SOURCE}" COPYONLY)
 
+	file(GLOB_RECURSE DROPBOX_APP_SOURCES CONFIGURE_DEPENDS
+		"${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.cpp")
+
 	add_library(dropbox_firmware STATIC
 		"${DROPBOX_SKETCH_SOURCE}"
 		src/platform/platform_arduino.cpp
 		src/features/connectivity/ota_esp32.cpp
-		src/features/connectivity/wifi_portal.cpp)
+		src/features/connectivity/wifi_portal.cpp
+		${DROPBOX_APP_SOURCES})
 	target_include_directories(dropbox_firmware
 		PUBLIC
 			"${CMAKE_CURRENT_SOURCE_DIR}"
