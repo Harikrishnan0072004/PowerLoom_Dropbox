@@ -27,6 +27,8 @@
 #define FL_MIN_BYTES (64u * 1024u)
 #define FL_GIVE_UP_AFTER 5
 #define FL_SHUTDOWN_WAIT_MS 200u
+/* Upper bound on waiting for a keypad scan to finish before a flash op. */
+#define FL_SCAN_WAIT_MS 20u
 /* The boot scan used to do two partition reads per sector; one read per chunk
  * cuts the per-call cache-flush overhead that dominated boot time. */
 #define FL_SCAN_CHUNK (32u * 1024u)
@@ -73,6 +75,9 @@ static bool fl_erase_pending;
 static bool fl_ready;
 static bool fl_shutting_down;
 static SemaphoreHandle_t fl_mux;
+/* Held for the duration of every internal-flash erase/write/read. Guarded by
+ * fl_mux as well, so the order is always fl_mux -> fl_scan_mux. */
+static SemaphoreHandle_t fl_scan_mux;
 static TaskHandle_t fl_task;
 
 /* A reset in progress must never hang the chip: if another context still
@@ -88,6 +93,35 @@ static bool fl_lock(void)
 static void fl_unlock(void)
 {
 	xSemaphoreGive(fl_mux);
+}
+
+bool flash_log_scan_lock(void)
+{
+	if (fl_scan_mux == NULL)
+		return true;
+	return xSemaphoreTake(fl_scan_mux, 0) == pdTRUE;
+}
+
+void flash_log_scan_unlock(void)
+{
+	if (fl_scan_mux != NULL)
+		xSemaphoreGive(fl_scan_mux);
+}
+
+/* Internal-flash window used by the writer. Bounded so a misbehaving reader
+ * cannot stall the log task; the caller drops the attempt and retries. */
+static bool fl_flash_begin(void)
+{
+	if (fl_scan_mux == NULL)
+		return true;
+	return xSemaphoreTake(fl_scan_mux, pdMS_TO_TICKS(FL_SCAN_WAIT_MS)) ==
+	       pdTRUE;
+}
+
+static void fl_flash_end(void)
+{
+	if (fl_scan_mux != NULL)
+		xSemaphoreGive(fl_scan_mux);
 }
 
 static uint32_t fl_crc(const void *data, size_t length)
@@ -234,7 +268,7 @@ static void fl_scan(uint8_t *buf, uint32_t chunk)
 static bool fl_erase_sector(uint32_t sector)
 {
 	const uint32_t base = sector * FL_SECTOR_SIZE;
-	if (esp_partition_erase_range(fl_part, base, FL_SECTOR_SIZE) != ESP_OK)
+	if (!fl_flash_begin())
 		return false;
 
 	flash_sector_t hdr;
@@ -243,7 +277,14 @@ static bool fl_erase_sector(uint32_t sector)
 	hdr.gen = fl_gen + 1;
 	hdr.boot = fl_boot & 0xFF;
 	hdr.crc = fl_crc(&hdr, offsetof(flash_sector_t, crc));
-	if (esp_partition_write(fl_part, base, &hdr, sizeof hdr) != ESP_OK)
+
+	/* Erase and header form one window: a scan between them would hit a
+	 * sector with no valid header. */
+	bool ok = esp_partition_erase_range(fl_part, base, FL_SECTOR_SIZE) ==
+			  ESP_OK &&
+		  esp_partition_write(fl_part, base, &hdr, sizeof hdr) == ESP_OK;
+	fl_flash_end();
+	if (!ok)
 		return false;
 
 	fl_gen = hdr.gen;
@@ -287,7 +328,12 @@ static bool fl_append(uint32_t seq, const char *text, size_t length)
 
 	const uint32_t offset = fl_append_sector * FL_SECTOR_SIZE + FL_SECTOR_HDR +
 				fl_append_slot * FL_REC_SIZE;
-	if (esp_partition_write(fl_part, offset, &rec, sizeof rec) != ESP_OK)
+	if (!fl_flash_begin())
+		return false;
+	const bool written =
+	    esp_partition_write(fl_part, offset, &rec, sizeof rec) == ESP_OK;
+	fl_flash_end();
+	if (!written)
 		return false;
 
 	if (fl_sec_min[fl_append_sector] == 0)
@@ -434,14 +480,19 @@ uint32_t flash_log_init(void)
 					     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
 	fl_sec_min = (uint32_t *)calloc(fl_sectors, sizeof(uint32_t));
 	fl_mux = xSemaphoreCreateMutex();
-	if (fl_buf == NULL || fl_sec_min == NULL || fl_mux == NULL) {
+	fl_scan_mux = xSemaphoreCreateMutex();
+	if (fl_buf == NULL || fl_sec_min == NULL || fl_mux == NULL ||
+	    fl_scan_mux == NULL) {
 		free(fl_buf);
 		free(fl_sec_min);
 		if (fl_mux != NULL)
 			vSemaphoreDelete(fl_mux);
+		if (fl_scan_mux != NULL)
+			vSemaphoreDelete(fl_scan_mux);
 		fl_buf = NULL;
 		fl_sec_min = NULL;
 		fl_mux = NULL;
+		fl_scan_mux = NULL;
 		return 0;
 	}
 
@@ -551,8 +602,13 @@ size_t flash_log_read(uint32_t since, char *out, size_t max, uint32_t *next_out)
 		}
 
 		const uint32_t base = sector * FL_SECTOR_SIZE + FL_SECTOR_HDR;
-		if (esp_partition_read(fl_part, base, fl_buf,
-				       FL_RECS_PER_SEC * FL_REC_SIZE) != ESP_OK)
+		if (!fl_flash_begin())
+			break;
+		const esp_err_t read_err =
+		    esp_partition_read(fl_part, base, fl_buf,
+				       FL_RECS_PER_SEC * FL_REC_SIZE);
+		fl_flash_end();
+		if (read_err != ESP_OK)
 			break;
 
 		bool progress = false;

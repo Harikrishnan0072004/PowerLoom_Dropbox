@@ -130,7 +130,15 @@ char keypad_read(bool allow_repeat)
 	static uint32_t settle_at = 0;
 	static uint32_t next_repeat = 0;
 
+	/* Driving the matrix while the flash log erases or writes internal
+	 * flash resets the chip, so skip this poll instead of scanning. The
+	 * debounce state is untouched, so the press is seen on the next pass. */
+	if (!flash_log_scan_lock())
+		return 0;
+
 	char now = keypad_scan_raw();
+	flash_log_scan_unlock();
+
 	uint32_t t = millis();
 
 	if (now != candidate) {

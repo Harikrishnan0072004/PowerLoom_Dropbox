@@ -47,6 +47,11 @@ uint32_t flash_log_capacity_bytes(void);
  * first. *next_out receives the sequence to poll from next. */
 size_t flash_log_read(uint32_t since, char *out, size_t max,
 		      uint32_t *next_out);
+/* Serialises a GPIO matrix scan against internal-flash erase/write: a scan
+ * that overlaps one resets the chip. The reader never waits -- it skips the
+ * poll and retries on the next loop pass. */
+bool flash_log_scan_lock(void);
+void flash_log_scan_unlock(void);
 #else
 static inline uint32_t flash_log_init(void)
 {
@@ -85,6 +90,13 @@ static inline size_t flash_log_read(uint32_t since, char *out, size_t max,
 	if (next_out != NULL)
 		*next_out = 0;
 	return 0;
+}
+static inline bool flash_log_scan_lock(void)
+{
+	return true;
+}
+static inline void flash_log_scan_unlock(void)
+{
 }
 #endif
 
