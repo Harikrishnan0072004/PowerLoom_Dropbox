@@ -560,16 +560,101 @@ static void handle_link()
 	server.send(200, "application/json", json);
 }
 
+static const struct {
+	const char *name;
+	uint8_t code;
+} command_names[] = {
+    {"jog_fwd", PANEL_CMD_JOG_FWD},	   {"jog_back", PANEL_CMD_JOG_BACK},
+    {"block_next", PANEL_CMD_BLOCK_NEXT},  {"block_prev", PANEL_CMD_BLOCK_PREV},
+    {"pick_first", PANEL_CMD_PICK_FIRST},  {"pick_at", PANEL_CMD_PICK_AT},
+};
+
+static uint8_t command_code(const String &name)
+{
+	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0]; i++) {
+		if (name == command_names[i].name)
+			return command_names[i].code;
+	}
+	return 0;
+}
+
+static const char *command_label(uint8_t code)
+{
+	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0]; i++) {
+		if (code == command_names[i].code)
+			return command_names[i].name;
+	}
+	return NULL;
+}
+
+static volatile uint8_t lastCommand;
+static volatile uint32_t lastCommandMs;
+
 static void handle_command()
 {
-	server.send(501, "application/json",
-		    "{\"error\":\"machine commands are not implemented in this build\"}");
+	const uint8_t code = command_code(server.arg("cmd"));
+	if (code == 0) {
+		server.send(400, "application/json",
+			    "{\"error\":\"unknown cmd\"}");
+		return;
+	}
+	if (ota_upload_active()) {
+		/* The panel keypad is ignored during an update too. */
+		server.send(409, "application/json",
+			    "{\"error\":\"firmware update in progress\"}");
+		return;
+	}
+	if (machine_state != ST_RUN) {
+		server.send(409, "application/json",
+			    "{\"error\":\"panel is not on the running screen\"}");
+		return;
+	}
+	if (total_picks <= 0) {
+		server.send(409, "application/json",
+			    "{\"error\":\"no design loaded\"}");
+		return;
+	}
+	uint16_t pick = 0;
+	if (code == PANEL_CMD_PICK_AT) {
+		const long wanted = server.arg("pick").toInt();
+		if (wanted < 1 || wanted > total_picks) {
+			server.send(400, "application/json",
+				    "{\"error\":\"pick must be 1-" +
+					String(total_picks) + "\"}");
+			return;
+		}
+		pick = (uint16_t)wanted;
+	}
+	if (!panel_command_post(code, pick)) {
+		server.send(429, "application/json",
+			    "{\"error\":\"too many commands, retry\"}");
+		return;
+	}
+	lastCommand = code;
+	lastCommandMs = millis();
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", "{\"ok\":true}");
 }
 
 static void handle_command_status()
 {
-	server.send(404, "application/json",
-		    "{\"error\":\"no command queue\"}");
+	const char *label = command_label(lastCommand);
+	String json = "{";
+	json += "\"last\":";
+	if (label != NULL) {
+		json += "\"";
+		json += label;
+		json += "\"";
+	} else {
+		json += "null";
+	}
+	json += ",\"age_ms\":" +
+		String(label != NULL ? (uint32_t)(millis() - lastCommandMs) : 0);
+	json += ",\"state\":\"";
+	json += machine_state == ST_RUN ? "run" : "jam";
+	json += "\"}";
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", json);
 }
 
 static void handle_menu()
@@ -851,7 +936,10 @@ static void portal_task(void *)
 	platform_log("[WiFi] heap free: %u, psram free: %u (after MDNS)\n",
 		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
-	server.on("/", HTTP_GET, []() { server.send(200, "text/html", PORTAL_HTML); });
+	/* send_P streams the page from flash. send(..., PORTAL_HTML) would copy
+	 * the whole 40 KB into one heap String, which this board cannot always
+	 * allocate, and the client then gets an empty page. */
+	server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", PORTAL_HTML); });
 	server.on("/scan", HTTP_GET, handle_scan);
 	server.on("/save", HTTP_POST, handle_save);
 	server.on("/wifi/reset", HTTP_POST, handle_wifi_reset);

@@ -119,6 +119,17 @@ DesignUpdateState design_update_state(void);
 uint32_t design_update_age_ms(void);
 /** True while a web design request is queued and not yet applied. */
 bool design_update_pending(void);
+/** Panel keys the web page may press on the running screen. */
+#define PANEL_CMD_JOG_FWD 1
+#define PANEL_CMD_JOG_BACK 2
+#define PANEL_CMD_BLOCK_NEXT 3
+#define PANEL_CMD_BLOCK_PREV 4
+#define PANEL_CMD_PICK_FIRST 5
+#define PANEL_CMD_PICK_AT 6
+/** Queue one panel command for the machine loop; value is the 1-based pick
+ *  for PANEL_CMD_PICK_AT and 0 otherwise. False when the queue is full; the
+ *  web handler turns that into a retryable error. */
+bool panel_command_post(uint8_t cmd, uint16_t value);
 /** Handle the operator menu for reviewing or replacing the design. */
 void run_menu(void);
 /** Refresh the displays for the selected pattern entry. */

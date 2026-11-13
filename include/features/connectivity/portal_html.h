@@ -1,7 +1,7 @@
 // The web page served by wifi_portal.cpp at "/".
-// Scope: machine status, firmware update (OTA), Wi-Fi setup. Those are the endpoints this build
-// actually implements: /running, /info, /scan, /save, /wifi/reset, /update. /menu, /command, /link and /logs are
-// stubs in this firmware, so the Log page is a placeholder and there is no File Manager or controls.
+// Scope: machine status, the run-screen keys, firmware update (OTA), Wi-Fi setup. Those are the
+// endpoints this build actually implements: /running, /command, /info, /scan, /save, /wifi/reset, /update.
+// /menu, /link and /logs are stubs in this firmware, so the Log page is a placeholder.
 // One document, one <section> per screen: Running, Menu, Current design, New design, Firmware,
 // Wi-Fi and Log. Only one section is visible at a time and data-go buttons switch between them.
 // Network names come from outside, so they are always written with textContent (never innerHTML):
@@ -237,6 +237,22 @@ body[data-theme="dark"] .inset { box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
 
 /* Tiles and menu rows */
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+/* Run-screen pad: the same five keys the panel accepts */
+.pad { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.pad .wide { grid-column: 1 / -1; }
+/* Direct pick jump */
+.jump { display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-top: 14px; }
+.jump input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 16px;
+}
+.jump .btn { width: auto; padding: 0 22px; }
 .tile {
   display: grid;
   align-content: center;
@@ -505,6 +521,20 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <div class="irow"><span>Next box</span><b id="lcdnext">— : —</b></div>
     </div>
 
+    <div class="jump">
+      <input id="pickgo" type="number" inputmode="numeric" min="1" placeholder="Jump to pick #" aria-label="Pick number">
+      <button class="btn" id="pickgobtn" type="button">Go</button>
+    </div>
+
+    <div class="pad">
+      <button class="btn" type="button" data-cmd="jog_back">&minus; Pick</button>
+      <button class="btn" type="button" data-cmd="jog_fwd">+ Pick</button>
+      <button class="btn" type="button" data-cmd="block_prev">&lsaquo; Prev box</button>
+      <button class="btn" type="button" data-cmd="block_next">Next box &rsaquo;</button>
+      <button class="btn wide" type="button" data-cmd="pick_first">Pick 1</button>
+    </div>
+    <p class="note" id="cmdnote">Same as the panel: A/B step one pick, L/R jump to the previous or next box. Type a pick number to jump straight there. Works while weaving.</p>
+
     <div class="tiles">
       <button class="tile" type="button" data-go="menu">
         <b>Menu</b>
@@ -707,6 +737,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("lcdnext").textContent = plain(r.next_box) + " : " + plain(r.next_len);
       setMeter("setbar", r.set_pos, r.set_len);
       setMeter("pickbar", col.pick, col.total);
+      $("pickgo").max = col.total || "";
       $("rssi").textContent = dBm(r.router_rssi);
     }).catch(function () {
       setConn(false);
@@ -962,6 +993,67 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
         return;
       }
       node = node.parentNode;
+    }
+  });
+
+  var CMD_NOTE_DEFAULT = $("cmdnote").textContent;
+  var cmdNoteTimer = 0;
+  function cmdNote(text) {
+    $("cmdnote").textContent = text;
+    if (cmdNoteTimer) clearTimeout(cmdNoteTimer);
+    cmdNoteTimer = setTimeout(function () {
+      $("cmdnote").textContent = CMD_NOTE_DEFAULT;
+    }, 4000);
+  }
+
+  function sendCommand(cmd, pick) {
+    var url = "/command?cmd=" + encodeURIComponent(cmd);
+    if (pick) url += "&pick=" + pick;
+    fetch(url, {
+      method: "POST",
+      cache: "no-store"
+    })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+      })
+      .then(function (res) {
+        if (res.ok) {
+          cmdNote(cmd === "pick_at" ? "Jumping to pick " + pick + "." : "Key sent.");
+        } else {
+          cmdNote(res.j.error || "Rejected.");
+        }
+        pollStatus();
+      })
+      .catch(function () {
+        setConn(false);
+        cmdNote("Could not reach the panel.");
+      });
+  }
+
+  document.addEventListener("click", function (e) {
+    var node = e.target;
+    while (node && node !== document) {
+      if (node.hasAttribute && node.hasAttribute("data-cmd")) {
+        sendCommand(node.getAttribute("data-cmd"));
+        return;
+      }
+      node = node.parentNode;
+    }
+  });
+
+  $("pickgobtn").addEventListener("click", function () {
+    var pick = parseInt($("pickgo").value, 10);
+    if (!pick || pick < 1) {
+      cmdNote("Type a pick number first.");
+      return;
+    }
+    sendCommand("pick_at", pick);
+  });
+
+  $("pickgo").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      $("pickgobtn").click();
     }
   });
 

@@ -667,6 +667,106 @@ void jog_pick(int delta)
 	update_outputs(current_pick_index);
 }
 
+/** Jump to an absolute pick (1-based); picks_woven is left alone because
+ *  navigation is not weaving. */
+static void jump_to_pick(int pick)
+{
+	if (total_picks <= 0)
+		return;
+	if (pick < 1)
+		pick = 1;
+	if (pick > total_picks)
+		pick = total_picks;
+
+	current_pick_index = wrap_pick(pick - 1);
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	mark_run_state_dirty();
+	Serial.printf("[JOG] jumped to pick %d/%d (BOX %d)\n",
+		      current_pick_index + 1, total_picks,
+		      shuttle_pattern[current_pick_index]);
+	update_outputs(current_pick_index);
+}
+
+/* Web run-screen keys. The web task only queues; loop() presses them, so the
+ * coils, pick index and LCD stay on the machine task like the keypad. */
+#define PANEL_CMD_QUEUE_LEN 8
+/* A queued key older than this is dropped: a menu keeps loop() blocked, and a
+ * web press must not replay long after the operator moved on. */
+#define PANEL_CMD_MAX_AGE_MS 1000
+
+typedef struct {
+	uint8_t cmd;
+	uint16_t value;
+	uint32_t ms;
+} panel_cmd_t;
+
+static volatile panel_cmd_t panel_cmd_queue[PANEL_CMD_QUEUE_LEN];
+static volatile uint8_t panel_cmd_head;
+static volatile uint8_t panel_cmd_tail;
+#if defined(ARDUINO_ARCH_ESP32)
+static portMUX_TYPE panel_cmd_mux = portMUX_INITIALIZER_UNLOCKED;
+#endif
+
+bool panel_command_post(uint8_t cmd, uint16_t value)
+{
+	if (cmd < PANEL_CMD_JOG_FWD || cmd > PANEL_CMD_PICK_AT)
+		return false;
+
+#if defined(ARDUINO_ARCH_ESP32)
+	portENTER_CRITICAL(&panel_cmd_mux);
+#endif
+	const uint8_t next =
+	    (uint8_t)((panel_cmd_head + 1) % PANEL_CMD_QUEUE_LEN);
+	const bool queued = next != panel_cmd_tail;
+	if (queued) {
+		panel_cmd_queue[panel_cmd_head].cmd = cmd;
+		panel_cmd_queue[panel_cmd_head].value = value;
+		panel_cmd_queue[panel_cmd_head].ms = millis();
+		panel_cmd_head = next;
+	}
+#if defined(ARDUINO_ARCH_ESP32)
+	portEXIT_CRITICAL(&panel_cmd_mux);
+#endif
+	return queued;
+}
+
+/** Run queued web key presses. The panel keys only act on the running screen,
+ *  so a command that arrives in any other state is dropped. */
+static void panel_command_service(void)
+{
+	while (panel_cmd_tail != panel_cmd_head) {
+		const uint8_t cmd = panel_cmd_queue[panel_cmd_tail].cmd;
+		const uint16_t value = panel_cmd_queue[panel_cmd_tail].value;
+		const uint32_t queued_ms = panel_cmd_queue[panel_cmd_tail].ms;
+		panel_cmd_tail =
+		    (uint8_t)((panel_cmd_tail + 1) % PANEL_CMD_QUEUE_LEN);
+		if (machine_state != ST_RUN ||
+		    (uint32_t)(millis() - queued_ms) > PANEL_CMD_MAX_AGE_MS)
+			continue;
+		switch (cmd) {
+		case PANEL_CMD_JOG_FWD:
+			jog_pick(+1);
+			break;
+		case PANEL_CMD_JOG_BACK:
+			jog_pick(-1);
+			break;
+		case PANEL_CMD_BLOCK_NEXT:
+			jump_block(+1);
+			break;
+		case PANEL_CMD_BLOCK_PREV:
+			jump_block(-1);
+			break;
+		case PANEL_CMD_PICK_FIRST:
+			jump_to_pick(1);
+			break;
+		case PANEL_CMD_PICK_AT:
+			jump_to_pick((int)value);
+			break;
+		}
+	}
+}
+
 #if defined(ARDUINO_ARCH_ESP32)
 /** Name the reset cause so a crash is distinguishable from a normal restart. */
 static const char *reset_reason_name(esp_reset_reason_t reason)
@@ -933,6 +1033,7 @@ void loop()
 	}
 	design_track_idle();
 	design_service_pending();
+	panel_command_service();
 	if (designNoticeUntilMs &&
 	    (int32_t)(millis() - designNoticeUntilMs) >= 0) {
 		designNoticeUntilMs = 0;
@@ -1048,12 +1149,7 @@ void loop()
 			jog_pick(+1);
 			break;
 		} else if (k == '0') {
-			current_pick_index = 0;
-			virtual_crank_angle = 0;
-			pick_incremented_flag = true;
-			mark_run_state_dirty();
-			Serial.println("[JOG] jumped to pick 1");
-			update_outputs(current_pick_index);
+			jump_to_pick(1);
 			break;
 		} else if (k == 'L') {
 			jump_block(-1);
