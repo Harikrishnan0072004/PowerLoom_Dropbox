@@ -39,6 +39,7 @@ DROPBOX_FEATURES = [
     "DROPBOX_FEATURE_LCD", "DROPBOX_FEATURE_KEYPAD", "DROPBOX_FEATURE_HEARTBEAT",
     "DROPBOX_FEATURE_BCD_DISPLAY", "DROPBOX_FEATURE_ENCODER_SENSOR", "DROPBOX_FEATURE_SAFETY_SENSOR",
     "DROPBOX_FEATURE_COILS", "DROPBOX_FEATURE_DESIGN_STORAGE", "DROPBOX_FEATURE_RUNSTATE_EEPROM",
+    "DROPBOX_FEATURE_RUNSTATE_RTC",
     "DROPBOX_FEATURE_AUTO_SIMULATION", "DROPBOX_FEATURE_USB_MASS_STORAGE", "DROPBOX_FEATURE_WIFI",
     "DROPBOX_FEATURE_BLE", "DROPBOX_FEATURE_WARP_SENSE", "DROPBOX_FEATURE_WEFT_SENSE",
     "DROPBOX_FEATURE_OTA", "DROPBOX_FEATURE_FIRMWARE_VERSION", "DROPBOX_FEATURE_LCD_VERBOSE_LOG",
@@ -48,8 +49,9 @@ _BASIC_ON = {"LCD", "KEYPAD", "HEARTBEAT", "BCD_DISPLAY", "ENCODER_SENSOR", "COI
              "DESIGN_STORAGE", "RUNSTATE_EEPROM", "FIRMWARE_VERSION"}
 # Warp/weft sense share the S3 I2C pins, so they stay opt-in: the presets
 # leave them off and the checkbox turns them on for a test build.
+# RUNSTATE_RTC is a per-board build choice too, so no preset enables it.
 _OFF_BY_DEFAULT = {"DROPBOX_FEATURE_LCD_VERBOSE_LOG", "DROPBOX_FEATURE_WARP_SENSE",
-                   "DROPBOX_FEATURE_WEFT_SENSE"}
+                   "DROPBOX_FEATURE_WEFT_SENSE", "DROPBOX_FEATURE_RUNSTATE_RTC"}
 MODEL_PRESETS = {
     "basic": {f: int(f.replace("DROPBOX_FEATURE_", "") in _BASIC_ON) for f in DROPBOX_FEATURES},
     "advanced": {f: int(f not in _OFF_BY_DEFAULT) for f in DROPBOX_FEATURES},
@@ -158,6 +160,14 @@ class App:
             ttk.Checkbutton(grid, text=f.replace("DROPBOX_FEATURE_", ""), variable=v).grid(
                 row=i // 4, column=i % 4, sticky="w", padx=6, pady=1)
 
+        # Run-state storage is the external EEPROM or the RTC SRAM, never both;
+        # the firmware rejects the pair at compile time, so ticking one clears
+        # the other instead of letting a build fail.
+        eeprom_v = self.feature_vars["DROPBOX_FEATURE_RUNSTATE_EEPROM"]
+        rtc_v = self.feature_vars["DROPBOX_FEATURE_RUNSTATE_RTC"]
+        eeprom_v.trace_add("write", lambda *_: rtc_v.set(False) if eeprom_v.get() else None)
+        rtc_v.trace_add("write", lambda *_: eeprom_v.set(False) if rtc_v.get() else None)
+
         # --- actions
         act = ttk.Frame(main)
         act.pack(fill="x", **pad)
@@ -206,8 +216,8 @@ class App:
     def macro_str(self):
         flags = ["-DLV_CONF_INCLUDE_SIMPLE"]
         # Ticking "16x2 LCD (parallel)" selects the JHD 16x2A build; its pins
-        # share BCD/heartbeat and the I2C run-state EEPROM, so untick those.
-        # DESIGN_STORAGE stays usable (designs live in internal flash).
+        # share BCD/heartbeat and the I2C run-state storage (EEPROM or RTC),
+        # so untick those. DESIGN_STORAGE stays usable (designs live in flash).
         if self.lcd16x2_var.get():
             flags.append("-DDROPBOX_LCD_16X2=1")
         for f, v in self.feature_vars.items():

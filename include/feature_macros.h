@@ -64,6 +64,15 @@
 #define EEPROM_I2C_ADDR 0x50
 #define EEPROM_PAGE_BYTES 32
 #define EEPROM_TOTAL_BYTES 4096
+#define RTC_I2C_ADDR 0x68
+
+/* The run-state record lives in exactly one medium; both sides implement the
+ * same API declared in include/features/storage/eeprom_storage.h. */
+#if DROPBOX_FEATURE_RUNSTATE_EEPROM && DROPBOX_FEATURE_RUNSTATE_RTC
+#error "Run-state storage is either the external EEPROM or the RTC SRAM, not both"
+#endif
+#define DROPBOX_FEATURE_RUNSTATE_STORAGE \
+	(DROPBOX_FEATURE_RUNSTATE_EEPROM || DROPBOX_FEATURE_RUNSTATE_RTC)
 
 #define LCD_BIT_RS 0x01
 #define LCD_BIT_RW 0x02
@@ -90,8 +99,8 @@
 #if DROPBOX_FEATURE_HEARTBEAT && DROPBOX_LCD_USES_PIN(HB_LED)
 #error "16x2 LCD shares a pin with HB_LED: build with DROPBOX_FEATURE_HEARTBEAT=0"
 #endif
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM && DROPBOX_LCD_USES_PIN(I2C_SDA)
-#error "16x2 LCD shares a pin with I2C SDA: build with DROPBOX_FEATURE_RUNSTATE_EEPROM=0"
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE && DROPBOX_LCD_USES_PIN(I2C_SDA)
+#error "16x2 LCD shares a pin with I2C SDA: build with run-state storage off"
 #endif
 #else
 #define LCD_COLS 20
@@ -103,9 +112,9 @@
  * silently breaking the sensor reads. */
 #if defined(WARP_SENSE_PIN) && \
     (DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE) && \
-    (DROPBOX_FEATURE_RUNSTATE_EEPROM ||                           \
+    (DROPBOX_FEATURE_RUNSTATE_STORAGE ||                          \
      (DROPBOX_FEATURE_LCD && !DROPBOX_LCD_16X2))
-#error "Warp/weft sensors use the I2C pins: build with RUNSTATE_EEPROM=0 and the 16x2 LCD (or LCD=0)"
+#error "Warp/weft sensors use the I2C pins: build with run-state storage off and the 16x2 LCD (or LCD=0)"
 #endif
 
 /* bcd_pins[] is an array, so this one stays a flag check: on every board

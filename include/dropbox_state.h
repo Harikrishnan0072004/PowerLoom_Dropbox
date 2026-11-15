@@ -19,7 +19,7 @@ typedef struct DesignStorage {
 	PatternBlock blocks[MAX_BLOCKS];
 	uint32_t checksum;
 } DesignStorage;
-
+//to store the runstate in eeprom 
 typedef struct RunStateRecord {
 	uint32_t magic;
 	uint32_t seq;

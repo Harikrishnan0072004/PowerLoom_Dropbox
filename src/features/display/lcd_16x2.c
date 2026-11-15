@@ -68,9 +68,9 @@ void lcd_clear(void)
 void lcd_init(void)
 {
 	/* The panel is parallel, but the I2C bus is still shared with the
-	 * run-state EEPROM and the boot scan. When that is off, the bus pins
+	 * run-state storage and the boot scan. When that is off, the bus pins
 	 * belong to the warp/weft sense inputs and must stay untouched. */
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 	if (!board_i2c_init())
 		platform_log_line("[I2C] init failed");
 #endif

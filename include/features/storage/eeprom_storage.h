@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 extern bool run_state_dirty;
 #endif
 
@@ -47,21 +47,21 @@ typedef enum {
     EEPROM_SELF_TEST_OK
 } EepromSelfTestResult;
 
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 /** Mark the current run position for persistence on the next loop pass. */
 void mark_run_state_dirty(void);
 
 EepromSelfTestResult eeprom_self_test(void);
-/** Append the current run position to the external EEPROM log. */
+/** Append the current run position to the persistent run-state log. */
 bool runstate_save(void);
-/** Restore the newest valid run-position record from the external EEPROM. */
+/** Restore the newest valid run-position record from persistent storage. */
 RunStateLoadResult runstate_load_latest(RunStateInfo *info);
 /** Mirror the coil register into the next saved record. */
 void runstate_set_coil_state(bool pending, uint8_t box_set, uint8_t prev_box);
 #else
 /** Ignore run-state dirty marks when run-state persistence is disabled. */
 inline void mark_run_state_dirty(void) {}
-/** Report that the external EEPROM self-test is unavailable. */
+/** Report that the run-state self-test is unavailable. */
 inline EepromSelfTestResult eeprom_self_test(void)
 {
     return EEPROM_SELF_TEST_WRITE_FAILED;

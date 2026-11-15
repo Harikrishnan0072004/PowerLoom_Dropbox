@@ -871,7 +871,7 @@ void setup()
 		Serial.printf("[WEFT] sensor on GPIO %d (switch to GND, idle HIGH)\n",
 			      WEFT_SENSE_PIN);
 #endif
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 	#if !DROPBOX_FEATURE_LCD
 		if (!board_i2c_init()) {
 			Serial.println("[I2C] Bus initialization failed");
@@ -947,7 +947,7 @@ bool no_saved_position = false;
 bool eeprom_read_failed = false;
 int restored_box = 0;
 
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 RunStateInfo run_info;
 switch (runstate_load_latest(&run_info)) {
 case RUNSTATE_LOAD_FOUND:
@@ -1206,7 +1206,7 @@ void loop()
 							(uint8_t)box_set,
 							(uint8_t)prev_box);
                  
-				#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+				#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 				if (run_state_dirty && runstate_save()) {
 					run_state_dirty = false;
 				}
@@ -1218,7 +1218,7 @@ void loop()
 			if (released)
 				Serial.printf("[COIL] released %s\n",
 					      coil_label(released));
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 			/* Record the release: this is the only proof that the
 			 * box change finished, so boot must not rewind it. */
 			if (box_change_pending) {
@@ -1250,7 +1250,7 @@ void loop()
 			update_outputs(current_pick_index);
 	}
 
-#if DROPBOX_FEATURE_RUNSTATE_EEPROM
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 	if (run_state_dirty) {
 		if (runstate_save())
 			run_state_dirty = false;
