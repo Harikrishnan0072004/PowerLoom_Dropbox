@@ -20,7 +20,7 @@
 #endif
 
 #ifndef DROPBOX_FLASH_LOG_KB
-#define DROPBOX_FLASH_LOG_KB 2048
+#define DROPBOX_FLASH_LOG_KB 3904
 #endif
 
 /* How often the background task copies new RAM lines into flash. */

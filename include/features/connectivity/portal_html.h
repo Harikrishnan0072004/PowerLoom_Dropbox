@@ -696,7 +696,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <button id="logdownload" class="lbtn" type="button">Download</button>
     </div>
     <pre id="logview" class="logview" aria-live="polite" aria-label="Panel log"></pre>
-    <p class="note" id="lognote">Live view follows the RAM ring; the last 2 MB is kept in flash and survives a reset.</p>
+    <p class="note" id="lognote">Live view follows the RAM ring; the last 3904 KB (~3.8 MB) is kept in flash and survives a reset.</p>
   </section>
 
   <footer class="foot">PowerLoom Drop Box · Wi-Fi setup and firmware update</footer>
