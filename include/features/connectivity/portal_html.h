@@ -327,7 +327,7 @@ body[data-theme="dark"] .btn.danger { color: #ff453a; }
 .btn:active { filter: brightness(.93); }
 .btn:disabled { opacity: .5; cursor: default; filter: none; }
 
-input[type="password"], input[type="file"], textarea {
+input[type="password"], input[type="file"], input[type="text"], textarea {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -335,7 +335,7 @@ input[type="password"], input[type="file"], textarea {
   color: var(--text);
   font-size: 16px;
 }
-input[type="password"], input[type="file"] {
+input[type="password"], input[type="file"], input[type="text"] {
   min-height: 44px;
   margin: 10px 0;
   padding: 10px 12px;
@@ -554,14 +554,17 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <button class="row" type="button" data-go="current">
         <span class="num">1</span><b>Current design</b><em class="chev">&#8250;</em>
       </button>
+      <button class="row" type="button" data-go="designs">
+        <span class="num">2</span><b>Designs</b><em class="chev">&#8250;</em>
+      </button>
       <button class="row" type="button" data-go="new">
-        <span class="num">2</span><b>New design</b><em class="chev">&#8250;</em>
+        <span class="num">3</span><b>New design</b><em class="chev">&#8250;</em>
       </button>
       <button class="row" type="button" data-go="firmware">
-        <span class="num">3</span><b>Firmware upload</b><em class="chev">&#8250;</em>
+        <span class="num">4</span><b>Firmware upload</b><em class="chev">&#8250;</em>
       </button>
       <button class="row" type="button" data-go="wifi">
-        <span class="num">4</span><b>Wi-Fi</b><em class="chev">&#8250;</em>
+        <span class="num">5</span><b>Wi-Fi</b><em class="chev">&#8250;</em>
       </button>
     </div>
   </section>
@@ -573,9 +576,41 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
     </div>
     <div id="designlist" class="design-list">—</div>
     <div class="group">
+      <div class="kv"><span>Design</span><b id="dname">—</b></div>
       <div class="kv"><span>Totals</span><b id="dtotal">—</b></div>
+      <div class="kv"><span>Picks woven</span><b id="dwoven">—</b></div>
+      <div class="kv"><span>Source</span>
+        <div class="seg" role="group" aria-label="Design source">
+          <button id="dsrcUser" type="button" aria-pressed="false">Stored</button>
+          <button id="dsrcFactory" type="button" aria-pressed="false">Factory</button>
+        </div>
+      </div>
     </div>
-    <p class="note">This is the pattern the machine is running now.</p>
+    <p class="note">This is the pattern the machine is running now. Switching source replaces the running pattern and resets to pick 1 without restarting. Saving a design in New design selects Stored.</p>
+  </section>
+
+  <section class="page hidden" id="page-designs">
+    <div class="phead">
+      <button class="back" type="button" data-go="menu">Menu</button>
+      <h2>Designs</h2>
+    </div>
+    <div id="dslist" class="list">—</div>
+    <div class="group">
+      <div class="kv"><span>Selected</span><b id="dssel">—</b></div>
+      <input id="dsname" type="text" maxlength="16" spellcheck="false"
+             placeholder="Design name" aria-label="Design name">
+    </div>
+    <div class="stack">
+      <button id="dsuse" class="btn primary" type="button">Use this design</button>
+      <button id="dsren" class="btn" type="button">Save name</button>
+      <button id="dscsv" class="btn" type="button">Download .csv</button>
+      <button id="dsdel" class="btn danger" type="button">Delete</button>
+    </div>
+    <div class="stack">
+      <button id="dsadd" class="btn primary" type="button">Add running design</button>
+    </div>
+    <p class="note" id="dsstate"></p>
+    <p class="note">Factory is built in. Stored is the design saved from New design. Named designs live in flash. Use replaces the running pattern and resets to pick 1; the machine must be idle. Add copies the running design into a free slot using the name above.</p>
   </section>
 
   <section class="page hidden" id="page-new">
@@ -608,6 +643,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       <div class="kv"><span>Slot</span><b id="slot">—</b></div>
       <div class="kv"><span>State</span><b id="fwstate">—</b></div>
       <div class="kv"><span>Free heap</span><b id="heap">—</b></div>
+      <div class="kv"><span>NVS store</span><b id="nvs">—</b></div>
       <div class="kv"><span>PSRAM</span><b id="psram">—</b></div>
     </div>
     <div class="stack">
@@ -675,7 +711,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
   var busy = false;
   var statusInflight = false;
   var designTimer = 0;
-  var PAGES = ["running", "menu", "current", "new", "firmware", "wifi", "log"];
+  var PAGES = ["running", "menu", "current", "designs", "new", "firmware", "wifi", "log"];
 
   function setConn(ok) {
     var el = $("conn");
@@ -735,6 +771,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("lcdset").textContent = num3(r.set_pos) + " / " + num3(r.set_len);
       $("lcdpick").textContent = num3(col.pick) + " / " + num3(col.total);
       $("lcdnext").textContent = plain(r.next_box) + " : " + plain(r.next_len);
+      $("dwoven").textContent = plain(col.repeat);
       setMeter("setbar", r.set_pos, r.set_len);
       setMeter("pickbar", col.pick, col.total);
       $("pickgo").max = col.total || "";
@@ -754,6 +791,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("slot").textContent = i.slot || "\u2014";
       $("fwstate").textContent = i.state || "\u2014";
       $("heap").textContent = kb(i.freeHeap);
+      $("nvs").textContent = i.nvsTotal ? kb(i.nvsUsed) + " / " + kb(i.nvsTotal) : "\u2014";
       $("psram").textContent = i.freePsram ? kb(i.freePsram) : "disabled";
       $("wifi").textContent = i.sta ? (i.ssid || "joined") + " (" + dBm(i.rssi) + ")" : "not joined";
       $("ip").textContent = i.sta ? (i.ip || "\u2014") : "192.168.4.1 (access point)";
@@ -899,6 +937,207 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
     el.textContent = text;
   }
 
+  function showDesignSource(id) {
+    $("dsrcUser").setAttribute("aria-pressed", id === 0 ? "true" : "false");
+    $("dsrcFactory").setAttribute("aria-pressed", id === 1 ? "true" : "false");
+  }
+
+  function setDesignSource(source) {
+    var factory = source === "FACTORY";
+    var showing = $("dsrcFactory").getAttribute("aria-pressed") === "true";
+    if (factory === showing) return;
+    if (!window.confirm(factory ?
+      "Switch to the factory design? The running pattern is replaced and the pick resets to 1." :
+      "Switch to the stored design? The running pattern is replaced and the pick resets to 1."))
+      return;
+    var body = new URLSearchParams();
+    body.append("source", factory ? "factory" : "user");
+    fetch("/design/source", { method: "POST", body: body, cache: "no-store" })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+      })
+      .then(function (res) {
+        if (!res.ok) {
+          setDstate("Rejected: " + (res.j.error || "unknown error"), "err");
+          return;
+        }
+        if (res.j.queued === true) {
+          setDstate("Queued \u2014 waiting for the machine loop\u2026");
+          designTimer = setTimeout(loadDesign, 700);
+        } else {
+          setDstate("Source already set.", "ok");
+          loadDesign();
+        }
+      })
+      .catch(function () {
+        setDstate("Offline \u2014 source not changed.", "err");
+      });
+  }
+
+  /* ---- Designs page: NVS slots ---- */
+  var dsItems = [];
+  var dsSel = null;
+  var dsNext = -1;
+
+  function dsNote(text, kind) {
+    var el = $("dsstate");
+    el.className = "note" + (kind ? " " + kind : "");
+    el.textContent = text || "";
+  }
+
+  function dsFind(slot) {
+    for (var i = 0; i < dsItems.length; i++)
+      if (dsItems[i].slot === slot) return dsItems[i];
+    return null;
+  }
+
+  function dsPost(path, params) {
+    var body = new URLSearchParams();
+    Object.keys(params).forEach(function (k) { body.append(k, params[k]); });
+    return fetch(path, { method: "POST", body: body, cache: "no-store" })
+      .then(function (r) {
+        return r.json().then(function (j) { return { ok: r.ok, j: j }; });
+      });
+  }
+
+  function dsSelect(slot) {
+    dsSel = slot;
+    var item = slot === null ? null : dsFind(slot);
+    var nameLocked = !item || item.slot <= 0;
+    $("dssel").textContent = item ? item.name : "\u2014";
+    $("dsname").value = nameLocked ? "" : item.name;
+    $("dsren").disabled = nameLocked;
+    $("dscsv").disabled = !item || !item.stored;
+    $("dsdel").disabled = !item || item.slot <= 0;
+    $("dsuse").disabled = !item || item.active;
+    renderDsList();
+  }
+
+  function renderDsList() {
+    var host = $("dslist");
+    host.textContent = "";
+    if (!dsItems.length) {
+      host.textContent = "\u2014";
+      return;
+    }
+    dsItems.forEach(function (d) {
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "row";
+      var num = document.createElement("span");
+      num.className = "num";
+      num.textContent = d.slot < 0 ? "F" : String(d.slot);
+      var label = document.createElement("b");
+      label.textContent = d.name;
+      var meta = document.createElement("em");
+      meta.className = "chev";
+      var bits = [];
+      if (d.active) bits.push("ACTIVE");
+      bits.push(d.stored ? d.blocks + " blk \u00b7 " + d.picks + " picks" :
+        (d.slot < 0 ? "built-in" : "empty"));
+      meta.textContent = bits.join(" \u00b7 ");
+      if (d.slot === dsSel) row.style.borderColor = "var(--accent)";
+      row.appendChild(num);
+      row.appendChild(label);
+      row.appendChild(meta);
+      row.addEventListener("click", function () { dsSelect(d.slot); });
+      host.appendChild(row);
+    });
+  }
+
+  function loadDesigns() {
+    getJSON("/designs").then(function (r) {
+      setConn(true);
+      dsItems = r.designs || [];
+      dsNext = typeof r.next_slot === "number" ? r.next_slot : -1;
+      var stored = 0;
+      var activeSlot = null;
+      dsItems.forEach(function (d) {
+        if (d.stored) stored++;
+        if (d.active) activeSlot = d.slot;
+      });
+      var usable = Math.max(0, (r.available || 0) - (r.reserve || 0));
+      var freeKb = typeof r.available === "number" ?
+        Math.round(usable * 32 / 1024) : "\u2014";
+      dsNote(stored + " stored \u00b7 " + freeKb + " KB free" +
+        (dsNext >= 0 ? " \u00b7 next slot " + dsNext : " \u00b7 no free slot"));
+      var keep = dsSel === null ? null : dsFind(dsSel);
+      dsSelect(keep ? dsSel : activeSlot);
+    }).catch(function () {
+      setConn(false);
+      dsNote("Offline \u2014 design list not loaded.", "err");
+    });
+  }
+
+  function dsUse() {
+    var item = dsFind(dsSel);
+    if (!item) return;
+    dsNote("Switching\u2026");
+    dsPost("/design/source", { source: item.source }).then(function (res) {
+      if (!res.ok) {
+        dsNote("Rejected: " + (res.j.error || "unknown error"), "err");
+        return;
+      }
+      dsNote("Queued \u2014 the machine applies it on its next idle pass.");
+      setTimeout(function () {
+        loadDesigns();
+        loadDesign();
+      }, 700);
+    }).catch(function () {
+      dsNote("Offline \u2014 design not switched.", "err");
+    });
+  }
+
+  function dsRename() {
+    if (dsSel === null) return;
+    dsPost("/designs/rename", { slot: dsSel, name: $("dsname").value }).then(function (res) {
+      if (!res.ok) {
+        dsNote("Rename failed: " + (res.j.error || "unknown error"), "err");
+        return;
+      }
+      dsNote("Name saved.", "ok");
+      loadDesigns();
+    }).catch(function () {
+      dsNote("Offline \u2014 name not saved.", "err");
+    });
+  }
+
+  function dsAdd() {
+    var name = $("dsname").value.trim();
+    if (!name) name = "Design " + (dsNext >= 0 ? dsNext : "");
+    dsNote("Saving\u2026");
+    dsPost("/designs/add", { name: name }).then(function (res) {
+      if (!res.ok) {
+        dsNote("Add failed: " + (res.j.error || "unknown error"), "err");
+        return;
+      }
+      dsNote("Saved to slot " + res.j.slot + ".", "ok");
+      dsSel = res.j.slot;
+      $("dsname").value = "";
+      loadDesigns();
+    }).catch(function () {
+      dsNote("Offline \u2014 design not saved.", "err");
+    });
+  }
+
+  function dsDelete() {
+    var item = dsFind(dsSel);
+    if (!item) return;
+    if (!window.confirm("Delete \"" + item.name + "\" from flash? This cannot be undone."))
+      return;
+    dsPost("/designs/delete", { slot: item.slot }).then(function (res) {
+      if (!res.ok) {
+        dsNote("Delete failed: " + (res.j.error || "unknown error"), "err");
+        return;
+      }
+      dsSel = null;
+      dsNote("Deleted.", "ok");
+      loadDesigns();
+    }).catch(function () {
+      dsNote("Offline \u2014 nothing deleted.", "err");
+    });
+  }
+
   function designStatus(r) {
     var last = r.last || {};
     var age = Math.round((last.age_ms || 0) / 1000);
@@ -927,6 +1166,8 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       });
       renderDesignRows();
       showColors();
+      showDesignSource(r.source_id);
+      $("dname").textContent = r.source_name || "\u2014";
       $("dtotal").textContent =
         (typeof r.total === "number" ? r.total : "\u2014") + " picks / " +
         (typeof r.count === "number" ? r.count : "\u2014") + " blocks";
@@ -980,6 +1221,7 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
       $("page-" + PAGES[i]).classList.toggle("hidden", PAGES[i] !== name);
     }
     if (name === "current" || name === "new") loadDesign();
+    if (name === "designs") loadDesigns();
     if (name === "firmware" || name === "wifi") pollInfo();
     if (name === "log") pollLogs();
     window.scrollTo(0, 0);
@@ -1215,6 +1457,21 @@ body[data-theme="dark"] .lbtn { background: #2c2c2e; }
 
   $("dreload").addEventListener("click", loadDesign);
   $("dsave").addEventListener("click", saveDesign);
+  $("dsrcUser").addEventListener("click", function () {
+    setDesignSource("USER");
+  });
+  $("dsrcFactory").addEventListener("click", function () {
+    setDesignSource("FACTORY");
+  });
+
+  $("dsuse").addEventListener("click", dsUse);
+  $("dsren").addEventListener("click", dsRename);
+  $("dsadd").addEventListener("click", dsAdd);
+  $("dsdel").addEventListener("click", dsDelete);
+  $("dscsv").addEventListener("click", function () {
+    if (dsSel !== null && dsSel >= 0)
+      window.location.href = "/designs/download?slot=" + dsSel;
+  });
 
   var theme = null;
   try { theme = localStorage.getItem("theme"); } catch (err) {}

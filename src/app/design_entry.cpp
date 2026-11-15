@@ -9,7 +9,7 @@
 #include "../../include/features/display/lcd_driver.h"
 #include "../../include/features/display/bcd_display.h"
 #include "../../include/features/coils/coil_handling.h"
-#include "../../include/features/storage/eeprom_storage.h"
+#include "../../include/features/storage/storage_api.h"
 #include "../../include/features/diagnostics/log_serial.h"
 
 /* Mirror sketch Serial prints into the web /logs ring. */

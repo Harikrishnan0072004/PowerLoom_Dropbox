@@ -67,7 +67,7 @@
 #define RTC_I2C_ADDR 0x68
 
 /* The run-state record lives in exactly one medium; both sides implement the
- * same API declared in include/features/storage/eeprom_storage.h. */
+ * same API declared in include/features/storage/storage_api.h. */
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM && DROPBOX_FEATURE_RUNSTATE_RTC
 #error "Run-state storage is either the external EEPROM or the RTC SRAM, not both"
 #endif
@@ -139,19 +139,21 @@
  * overflow it, so it stops at 6000 and leaves ~14 KB for the rest of the
  * firmware. The S3 and RP2040 have room for the full range.
  *
- * A block costs 4 bytes in each of four RAM arrays, so 500 blocks is what
- * the ~14 KB margin on the classic ESP32 can still afford. The RP2040
- * EEPROM region is one 4 KB flash sector, which holds 1018 blocks; 999
- * also keeps "S999 BOX1 X 9999" inside the 16-column 16x2 display. */
+ * Every board now caps a design at 500 blocks. A stored design costs
+ * 3 bytes per block in the compact v5 record, so 500 blocks plus a 16-byte
+ * name is a 1522-byte NVS blob, which stays inside one NVS chunk; 999 blocks
+ * would spill across pages of the 20 KB NVS partition. 500 also keeps four RAM
+ * block arrays affordable on the classic board and fits the 16x2 display. */
+#define MAX_BLOCKS 500
 #if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) || \
 	defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
-#define MAX_BLOCKS 999
 #define MAX_PICKS_TOTAL 9999
 #else
-#define MAX_BLOCKS 500
 #define MAX_PICKS_TOTAL 6000
 #endif
 
 #define DESIGN_STORAGE_MAGIC 0x544C5431UL
-/* v3: the block count is board-dependent, so v2 records no longer fit. */
-#define DESIGN_STORAGE_VERSION 3
+/* v4: the record size follows MAX_BLOCKS, which dropped to 500, so v3
+ * records no longer fit. Only boards without NVS use this record; ESP32
+ * targets store the compact record from design_record.h instead. */
+#define DESIGN_STORAGE_VERSION 4

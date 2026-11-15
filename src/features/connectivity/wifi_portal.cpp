@@ -21,6 +21,9 @@
 #include <esp_app_format.h>
 
 #include "../../../include/features/connectivity/portal_html.h"
+#include "../../../include/features/service/design_source.h"
+#include "../../../include/features/storage/design_store.h"
+#include "../../../include/features/storage/service_settings.h"
 #include "../../../include/dropbox_state.h"
 #include "../../../include/firmware_version.h"
 #include "../../../include/platform_api.h"
@@ -284,6 +287,8 @@ static void handle_info()
 	char build[sizeof(((wifi_portal_firmware_t *)0)->build)];
 	running_firmware_build(build, sizeof build);
 	bool sta = WiFi.status() == WL_CONNECTED;
+	DesignStoreSpace nvs;
+	design_store_space(&nvs);
 	const char *state = firmwareInfo.state == WIFI_FW_STATE_PENDING ? "pending" :
 			    firmwareInfo.state == WIFI_FW_STATE_CONFIRMED ? "confirmed" : "unknown";
 	String json = "{";
@@ -297,6 +302,8 @@ static void handle_info()
 	json += "\"ap\":" + String(apOn ? "true" : "false") + ",";
 	json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
 	json += "\"freePsram\":" + String(ESP.getFreePsram()) + ",";
+	json += "\"nvsUsed\":" + String(nvs.used_bytes) + ",";
+	json += "\"nvsTotal\":" + String(nvs.total_bytes) + ",";
 	json += "\"taskStackFree\":" + String(uxTaskGetStackHighWaterMark(NULL));
 	json += "}";
 	server.send(200, "application/json", json);
@@ -358,6 +365,8 @@ static const char *design_update_label(DesignUpdateState state)
 	}
 }
 
+static String design_slot_name(int slot);
+
 static void handle_design_get()
 {
 	PatternBlock blocks[MAX_BLOCKS];
@@ -367,12 +376,16 @@ static void handle_design_get()
 		total += blocks[i].picks;
 
 	const DesignUpdateState state = design_update_state();
+	const uint8_t source = service_settings_design_source();
 
 	String json = "{";
 	json += "\"count\":" + String(count) + ",";
 	json += "\"total\":" + String(total) + ",";
 	json += "\"max_blocks\":" + String(MAX_BLOCKS) + ",";
 	json += "\"max_picks\":" + String(MAX_PICKS_TOTAL) + ",";
+	json += "\"source_id\":" + String(source) + ",";
+	json += "\"source_name\":\"" +
+		json_escape(design_slot_name(design_source_slot(source))) + "\",";
 	json += "\"colors\":[";
 	for (int i = 0; i < 4; i++) {
 		char hex[8];
@@ -464,6 +477,283 @@ static void handle_design_colors()
 
 	server.sendHeader("Cache-Control", "no-store");
 	server.send(200, "application/json", "{\"ok\":true}");
+}
+
+/* ---- Saved designs (NVS slots 0..15; source ids 0..16) ---- */
+
+static String design_slot_name(int slot)
+{
+	if (slot < 0)
+		return "Factory";
+	if (slot == DESIGN_STORE_ACTIVE_SLOT)
+		return "Stored";
+
+	DesignStoreInfo info;
+	if (!design_store_info((uint8_t)slot, &info) || !info.name[0]) {
+		char fallback[16];
+		snprintf(fallback, sizeof fallback, "Design %d", slot);
+		return String(fallback);
+	}
+	return String(info.name);
+}
+
+static void append_design_json(String &json, int slot, bool first)
+{
+	DesignStoreInfo info;
+	const bool stored = slot >= 0 && design_store_info((uint8_t)slot, &info);
+
+	String name;
+	if (slot < 0) {
+		name = "Factory";
+	} else if (slot == DESIGN_STORE_ACTIVE_SLOT) {
+		name = "Stored";
+	} else if (stored && info.name[0]) {
+		name = info.name;
+	} else {
+		char fallback[16];
+		snprintf(fallback, sizeof fallback, "Design %d", slot);
+		name = fallback;
+	}
+
+	const uint8_t source =
+	    slot < 0 ? DESIGN_SOURCE_FACTORY
+		     : (uint8_t)(slot == DESIGN_STORE_ACTIVE_SLOT
+				     ? DESIGN_SOURCE_USER
+				     : DESIGN_SOURCE_SLOT_FIRST + slot - 1);
+
+	if (!first)
+		json += ",";
+	json += "{\"slot\":" + String(slot) + ",";
+	json += "\"source\":" + String(source) + ",";
+	json += "\"name\":\"" + json_escape(name) + "\",";
+	json += "\"blocks\":" + String(stored ? info.blocks : 0) + ",";
+	json += "\"picks\":" + String(stored ? info.picks : 0) + ",";
+	json += "\"stored\":" + String(stored ? "true" : "false") + ",";
+	json += "\"active\":" +
+		String(service_settings_design_source() == source ? "true" : "false") +
+		"}";
+}
+
+static void handle_designs_get()
+{
+	DesignStoreSpace space;
+	design_store_space(&space);
+
+	String json = "{";
+	json += "\"available\":" + String(space.available_entries) + ",";
+	json += "\"reserve\":" + String(DESIGN_STORE_RESERVE_ENTRIES) + ",";
+	json += "\"used\":" + String(space.used_bytes) + ",";
+	json += "\"total\":" + String(space.total_bytes) + ",";
+	json += "\"slots\":" + String(DESIGN_STORE_SLOTS) + ",";
+	json += "\"next_slot\":" + String(design_store_free_slot()) + ",";
+	json += "\"designs\":[";
+	append_design_json(json, -1, true);
+	append_design_json(json, DESIGN_STORE_ACTIVE_SLOT, false);
+	for (uint8_t slot = DESIGN_STORE_ACTIVE_SLOT + 1; slot < DESIGN_STORE_SLOTS;
+	     slot++) {
+		if (design_store_exists(slot))
+			append_design_json(json, slot, false);
+	}
+	json += "]}";
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", json);
+}
+
+static bool read_slot_arg(int *slot, int minimum)
+{
+	if (!server.hasArg("slot"))
+		return false;
+	const String text = server.arg("slot");
+	char *end = nullptr;
+	const long value = strtol(text.c_str(), &end, 10);
+	if (end == text.c_str() || *end != '\0' || value < minimum ||
+	    value >= DESIGN_STORE_SLOTS)
+		return false;
+	*slot = (int)value;
+	return true;
+}
+
+static void handle_designs_add()
+{
+	if (!design_store_available()) {
+		send_design_error(409, "this board has no design store");
+		return;
+	}
+
+	String name = server.arg("name");
+	name.trim();
+	if (!name.length() || !design_record_name_valid(name.c_str())) {
+		char msg[48];
+		snprintf(msg, sizeof msg, "name must be 1-%d printable characters",
+			 DESIGN_RECORD_NAME_MAX);
+		send_design_error(400, msg);
+		return;
+	}
+
+	const int slot = design_store_free_slot();
+	if (slot < 0) {
+		send_design_error(409, "all design slots are used");
+		return;
+	}
+
+	PatternBlock blocks[MAX_BLOCKS];
+	const int count = design_snapshot(blocks, MAX_BLOCKS);
+	if (count < 1) {
+		send_design_error(409, "the running design is empty");
+		return;
+	}
+
+	if (!design_store_add((uint8_t)slot, name.c_str(), blocks, count)) {
+		send_design_error(409, "storage is full");
+		return;
+	}
+	platform_log("[DESIGN] slot %d saved as %s (%d blocks)\n", slot,
+		     name.c_str(), count);
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json",
+		    "{\"ok\":true,\"slot\":" + String(slot) + "}");
+}
+
+static void handle_designs_rename()
+{
+	int slot = 0;
+	if (!read_slot_arg(&slot, DESIGN_STORE_ACTIVE_SLOT)) {
+		send_design_error(400, "bad slot");
+		return;
+	}
+
+	const String name = server.arg("name");
+	if (!name.length() || !design_record_name_valid(name.c_str())) {
+		char msg[48];
+		snprintf(msg, sizeof msg, "name must be 1-%d printable characters",
+			 DESIGN_RECORD_NAME_MAX);
+		send_design_error(400, msg);
+		return;
+	}
+
+	if (slot == DESIGN_STORE_ACTIVE_SLOT) {
+		send_design_error(409, "the Stored design keeps its fixed name");
+		return;
+	}
+
+	if (!design_store_rename((uint8_t)slot, name.c_str())) {
+		send_design_error(409, "rename failed: slot empty or storage full");
+		return;
+	}
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handle_designs_delete()
+{
+	int slot = 0;
+	if (!read_slot_arg(&slot, DESIGN_STORE_ACTIVE_SLOT + 1)) {
+		send_design_error(400, "bad slot");
+		return;
+	}
+
+	if (design_source_slot(service_settings_design_source()) == slot) {
+		send_design_error(409, "this design is running; switch away first");
+		return;
+	}
+
+	if (!design_store_erase((uint8_t)slot)) {
+		send_design_error(409, "delete failed");
+		return;
+	}
+	platform_log("[DESIGN] slot %d deleted\n", slot);
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handle_designs_download()
+{
+	int slot = DESIGN_STORE_ACTIVE_SLOT;
+	if (server.hasArg("slot") && !read_slot_arg(&slot, DESIGN_STORE_ACTIVE_SLOT)) {
+		send_design_error(400, "bad slot");
+		return;
+	}
+
+	PatternBlock blocks[MAX_BLOCKS];
+	int count = 0;
+	if (!design_store_read((uint8_t)slot, blocks, MAX_BLOCKS, &count)) {
+		send_design_error(404, "no design in that slot");
+		return;
+	}
+
+	String csv;
+	csv.reserve((size_t)count * 8 + 1);
+	for (int i = 0; i < count; i++) {
+		csv += String(blocks[i].box) + "," + String(blocks[i].picks) + "\n";
+	}
+
+	char safe[DESIGN_RECORD_NAME_MAX + 8];
+	const String name = design_slot_name(slot);
+	size_t used = 0;
+	for (size_t i = 0; i < name.length() && used < DESIGN_RECORD_NAME_MAX; i++) {
+		const char c = name.charAt(i);
+		const bool keep = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+				  (c >= '0' && c <= '9') || c == '-' || c == '_';
+		safe[used++] = keep ? c : '_';
+	}
+	safe[used] = '\0';
+	if (!used)
+		snprintf(safe, sizeof safe, "design-%d", slot);
+	strncat(safe, ".csv", sizeof safe - strlen(safe) - 1);
+
+	server.sendHeader("Cache-Control", "no-store");
+	server.sendHeader("Content-Disposition",
+			  String("attachment; filename=\"") + safe + "\"");
+	server.send(200, "text/csv", csv);
+}
+
+/* The machine loop applies the switch on its next pass, so the running
+ * pattern is never replaced underneath the pick logic. */
+static void handle_design_source()
+{
+	const String wanted = server.arg("source");
+	uint8_t source;
+	if (wanted.equalsIgnoreCase("factory")) {
+		source = DESIGN_SOURCE_FACTORY;
+	} else if (wanted.equalsIgnoreCase("user")) {
+		source = DESIGN_SOURCE_USER;
+	} else {
+		char *end = nullptr;
+		const long value = strtol(wanted.c_str(), &end, 10);
+		if (end == wanted.c_str() || *end != '\0' || value < 0 ||
+		    value > DESIGN_SOURCE_MAX) {
+			send_design_error(400,
+					  "source must be user, factory or a design id");
+			return;
+		}
+		source = (uint8_t)value;
+	}
+
+	if (service_settings_design_source() == source) {
+		server.sendHeader("Cache-Control", "no-store");
+		server.send(200, "application/json",
+			    "{\"ok\":true,\"queued\":false}");
+		return;
+	}
+
+	switch (design_request_source(source)) {
+	case DESIGN_REQUEST_OK:
+		server.sendHeader("Cache-Control", "no-store");
+		server.send(200, "application/json",
+			    "{\"ok\":true,\"queued\":true}");
+		return;
+	case DESIGN_REQUEST_INVALID:
+		send_design_error(400, "bad source");
+		return;
+	default:
+		send_design_error(409,
+				  "machine still moving (wait 2 s after it stops) or a save is already queued");
+		return;
+	}
 }
 
 static void handle_design_post()
@@ -947,7 +1237,13 @@ static void portal_task(void *)
 	server.on("/running", HTTP_GET, handle_running);
 	server.on("/design", HTTP_GET, handle_design_get);
 	server.on("/design", HTTP_POST, handle_design_post);
+	server.on("/design/source", HTTP_POST, handle_design_source);
 	server.on("/design/colors", HTTP_POST, handle_design_colors);
+	server.on("/designs", HTTP_GET, handle_designs_get);
+	server.on("/designs/add", HTTP_POST, handle_designs_add);
+	server.on("/designs/rename", HTTP_POST, handle_designs_rename);
+	server.on("/designs/delete", HTTP_POST, handle_designs_delete);
+	server.on("/designs/download", HTTP_GET, handle_designs_download);
 	server.on("/link", HTTP_GET, handle_link);
 	server.on("/menu", HTTP_GET, handle_menu);
 	server.on("/command", HTTP_POST, handle_command);

@@ -1,4 +1,10 @@
+/* Shared persistence interface. Backends live in their own files:
+ *   eeprom_storage.c  external EEPROM + internal flash
+ *   rtc_runstate.c    DS1307 NVRAM
+ * The RUNSTATE feature macros choose exactly one backend. */
 #pragma once
+
+#include <stdio.h>
 
 #include "../../dropbox_state.h"
 
@@ -8,6 +14,14 @@ extern "C" {
 
 #if DROPBOX_FEATURE_RUNSTATE_STORAGE
 extern bool run_state_dirty;
+#endif
+
+/* ESP32 targets keep every saved design in its own NVS blob (design_store.c).
+ * Other boards keep one fixed record in the board EEPROM image. */
+#if DROPBOX_FEATURE_DESIGN_STORAGE && defined(ARDUINO_ARCH_ESP32)
+#define DROPBOX_DESIGN_STORE_NVS 1
+#else
+#define DROPBOX_DESIGN_STORE_NVS 0
 #endif
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
@@ -46,6 +60,29 @@ typedef enum {
     EEPROM_SELF_TEST_READ_FAILED,
     EEPROM_SELF_TEST_OK
 } EepromSelfTestResult;
+
+/* The run-state backend is a compile-time choice, so user-facing text names
+ * whichever one is actually built instead of assuming the EEPROM. */
+#if DROPBOX_FEATURE_RUNSTATE_RTC
+#define DROPBOX_STORAGE_NAME "RTC"
+#elif DROPBOX_FEATURE_RUNSTATE_EEPROM
+#define DROPBOX_STORAGE_NAME "EEprom"
+#else
+#define DROPBOX_STORAGE_NAME "Storage"
+#endif
+
+/** Self-test result as one short line that fits a 16x2 boot screen. */
+static inline const char *storage_status_text(EepromSelfTestResult result)
+{
+	static char text[17];
+	const char *state = "read err";
+	if (result == EEPROM_SELF_TEST_OK)
+		state = "OK";
+	else if (result == EEPROM_SELF_TEST_WRITE_FAILED)
+		state = "failed";
+	snprintf(text, sizeof text, "%s %s", DROPBOX_STORAGE_NAME, state);
+	return text;
+}
 
 #if DROPBOX_FEATURE_RUNSTATE_STORAGE
 /** Mark the current run position for persistence on the next loop pass. */

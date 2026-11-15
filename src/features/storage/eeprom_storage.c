@@ -1,4 +1,5 @@
-#include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/features/storage/storage_api.h"
+#include "../../../include/features/storage/design_store.h"
 #include "../../../include/features/storage/service_settings.h"
 #include "../../../include/platform_api.h"
 
@@ -22,7 +23,7 @@ static uint8_t run_state_box = 0;
 static uint8_t run_state_prev_box = 0;
 #endif
 
-#if DROPBOX_FEATURE_DESIGN_STORAGE
+#if DROPBOX_FEATURE_DESIGN_STORAGE && !DROPBOX_DESIGN_STORE_NVS
 static uint32_t design_storage_checksum(const DesignStorage *stored)
 {
 	const uint8_t *bytes = (const uint8_t *)stored;
@@ -76,6 +77,37 @@ static uint32_t runstate_checksum(const RunStateRecord *record)
 #endif
 
 #if DROPBOX_FEATURE_DESIGN_STORAGE
+
+#if DROPBOX_DESIGN_STORE_NVS
+/* Designs live in NVS blobs, so the board EEPROM image holds settings only. */
+const size_t design_storage_bytes = 0;
+
+bool design_save_flash(void)
+{
+	if (!design_store_save(DESIGN_STORE_ACTIVE_SLOT, NULL, design_spec,
+			       spec_count)) {
+		platform_log_line("[DESIGN] save failed");
+		return false;
+	}
+	/* A newly stored design is the one the machine must boot with. */
+	service_settings_set_design_source(DESIGN_SOURCE_USER);
+	platform_log("[DESIGN] saved (%d blocks, %d picks)\n", spec_count,
+		     design_total_picks());
+	return true;
+}
+
+bool design_load_flash(void)
+{
+	int count = 0;
+	if (!design_store_load(DESIGN_STORE_ACTIVE_SLOT, NULL, 0, design_spec,
+			       MAX_BLOCKS, &count))
+		return false;
+	spec_count = count;
+	return true;
+}
+
+#else
+
 const size_t design_storage_bytes = sizeof(DesignStorage);
 
 /* The full record does not fit on the RP2040's 2 KB main stack, and save
@@ -140,6 +172,7 @@ bool design_load_flash(void)
 		     spec_count, design_total_picks());
 	return true;
 }
+#endif /* !DROPBOX_DESIGN_STORE_NVS */
 #endif
 
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM

@@ -10,6 +10,8 @@ extern "C" {
 
 #define DESIGN_SOURCE_USER 0
 #define DESIGN_SOURCE_FACTORY 1
+/* 2..16 select named storage slots d1..d15 (see design_source.h). */
+#define DESIGN_SOURCE_MAX 16
 
 #define SERVICE_PIN_DEFAULT 1234
 
@@ -23,7 +25,8 @@ typedef struct ServiceSettings {
 
 /** Bytes occupied by the settings record. */
 extern const size_t service_settings_bytes;
-/** Start address of the settings record, placed after the stored design. */
+/** Start address of the settings record: 0 on ESP32 (designs live in NVS),
+ *  otherwise directly after the fixed design record. */
 size_t service_settings_addr(void);
 /** Read the record; invalid or missing data falls back to the defaults. */
 void service_settings_load(void);

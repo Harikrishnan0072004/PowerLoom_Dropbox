@@ -9,9 +9,10 @@
 #endif
 
 #include "include/dropbox_state.h"
-#include "include/features/storage/eeprom_storage.h"
+#include "include/features/storage/storage_api.h"
 #include "include/features/storage/service_settings.h"
 #include "include/features/service/service_mode.h"
+#include "include/features/service/design_source.h"
 #include "include/features/display/lcd_driver.h"
 #include "include/features/display/bcd_display.h"
 #include "include/features/indicators/heartbeat.h"
@@ -283,6 +284,8 @@ static portMUX_TYPE designMux = portMUX_INITIALIZER_UNLOCKED;
 static PatternBlock designPendingBlocks[MAX_BLOCKS];
 static volatile int designPendingCount = 0;
 static volatile bool designPending = false;
+static volatile bool designPendingIsSource = false;
+static volatile uint8_t designPendingSource = 0;
 static volatile int designLastSeenPick = -1;
 static volatile uint32_t designLastPickChangeMs = 0;
 static volatile DesignUpdateState designLastState = DESIGN_UPDATE_NONE;
@@ -357,6 +360,28 @@ DesignRequestResult design_request_update(const PatternBlock *blocks, int count)
 	return queued ? DESIGN_REQUEST_OK : DESIGN_REQUEST_BUSY;
 }
 
+DesignRequestResult design_request_source(uint8_t source)
+{
+	if (!design_source_known(source))
+		return DESIGN_REQUEST_INVALID;
+
+	if (!design_machine_idle())
+		return DESIGN_REQUEST_BUSY;
+
+	bool queued = false;
+	DESIGN_LOCK();
+	if (!designPending) {
+		designPendingIsSource = true;
+		designPendingSource = source;
+		designPendingCount = 0;
+		designPending = true;
+		queued = true;
+	}
+	DESIGN_UNLOCK();
+
+	return queued ? DESIGN_REQUEST_OK : DESIGN_REQUEST_BUSY;
+}
+
 void design_service_pending(void)
 {
 	if (!designPending)
@@ -364,14 +389,24 @@ void design_service_pending(void)
 
 	static PatternBlock blocks[MAX_BLOCKS];
 	int count = 0;
+	bool apply_source = false;
+	uint8_t source = DESIGN_SOURCE_USER;
 	DESIGN_LOCK();
 	if (designPending) {
 		count = designPendingCount;
+		apply_source = designPendingIsSource;
+		source = designPendingSource;
 		for (int i = 0; i < count; i++)
 			blocks[i] = designPendingBlocks[i];
 		designPending = false;
+		designPendingIsSource = false;
 	}
 	DESIGN_UNLOCK();
+
+	if (apply_source) {
+		design_source_apply(source);
+		return;
+	}
 
 	if (count <= 0)
 		return;
@@ -878,13 +913,8 @@ void setup()
 		}
 	#endif
 	i2c_scan();
-const EepromSelfTestResult eeprom_result = eeprom_self_test();
-		if (eeprom_result == EEPROM_SELF_TEST_WRITE_FAILED)
-			lcd_show_boot_status("EEprom Failed");
-		else if (eeprom_result == EEPROM_SELF_TEST_READ_FAILED)
-			lcd_show_boot_status("EEprom read failed");
-		else
-			lcd_show_boot_status("EEprom OK");
+	const EepromSelfTestResult eeprom_result = eeprom_self_test();
+	lcd_show_boot_status(storage_status_text(eeprom_result));
 #endif
 #if DROPBOX_OTA_PORTAL_ON_BOOT && DROPBOX_FEATURE_OTA && \
     defined(ARDUINO_ARCH_ESP32)
@@ -922,9 +952,8 @@ const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	} else {
 		service_settings_load();
 #if DROPBOX_FEATURE_DESIGN_STORAGE
-		if (service_settings_design_source() !=
-		    DESIGN_SOURCE_FACTORY)
-			design_loaded = design_load_flash();
+		design_loaded =
+		    design_source_load(service_settings_design_source());
 #endif
 	}
 	if (!design_loaded) {
@@ -953,8 +982,9 @@ switch (runstate_load_latest(&run_info)) {
 case RUNSTATE_LOAD_FOUND:
     if (current_pick_index < 0 ||
         current_pick_index >= total_picks) {
-        Serial.println("[EEPROM] saved pick index doesn't fit "
-                   "this design; resetting to pick 1");
+        Serial.printf("[%s] saved pick index doesn't fit this design; "
+                      "resetting to pick 1\n",
+                      DROPBOX_STORAGE_NAME);
         current_pick_index = 0;
         picks_woven = 0;
     } else if (run_info.pending_box_change) {
@@ -1010,7 +1040,8 @@ Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
 	      total_picks, box_set);
 
 if (eeprom_read_failed) {
-    lcd_show_status_line("EEprom read failed");
+    lcd_show_status_line(
+        storage_status_text(EEPROM_SELF_TEST_READ_FAILED));
     update_outputs(current_pick_index);
 } else if (no_saved_position) {
     lcd_show_status_line("No last Memory");

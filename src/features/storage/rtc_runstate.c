@@ -1,4 +1,4 @@
-#include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/features/storage/storage_api.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -7,21 +7,22 @@
 
 #if DROPBOX_FEATURE_RUNSTATE_RTC
 
-/* Record layout (7 bytes, no padding), written whole in one I2C transaction:
- *   [0-1] pick_index   uint16 little-endian
- *   [2]   box_set (low nibble) | prev_box (high nibble); 0 = unknown
- *   [3]   flags bit 0 | seq bits 1-4 | spare bits 5-7
- *   [4]   0xA0 | layout version
- *   [5-6] CRC-16/CCITT over bytes 0-4
+/* Record layout (10 bytes, no padding), written whole in one I2C transaction:
+ *   [0-1] pick_index    uint16 little-endian (< MAX_PICKS_TOTAL)
+ *   [2-5] picks_woven   uint32 little-endian
+ *   [6]   box_set (low nibble) | prev_box (high nibble); 0 = unknown
+ *   [7]   flags bit 0 | seq bits 1-4 | layout version bits 5-7
+ *   [8-9] CRC-16/CCITT over bytes 0-7
+ * There is no magic word: the version field, the CRC and the range checks
+ * below each reject a different class of stale or damaged record.
  * The DS1307 address pointer wraps into the clock registers past 0x3F, so
  * every access below stays inside 0x08-0x37. */
-#define RTC_RECORD_LEN 7
+#define RTC_RECORD_LEN 10
 #define RTC_SLOT_COUNT 2
 #define RTC_SRAM_FIRST 0x08
 #define RTC_SELFTEST_ADDR 0x30
 #define RTC_SELFTEST_LEN 8
-#define RTC_MAGIC_HI 0xA0
-#define RTC_LAYOUT_VERSION 1
+#define RTC_LAYOUT_VERSION 2
 #define RTC_FLAG_BOX_PENDING 0x01
 #define RTC_MAX_CONSECUTIVE_FAILURES 5
 
@@ -36,6 +37,7 @@ static uint8_t consecutive_failures;
 
 typedef struct {
 	uint16_t pick_index;
+	uint32_t picks_woven;
 	uint8_t seq;
 	uint8_t box_set;
 	uint8_t prev_box;
@@ -67,40 +69,45 @@ static void pack_record(uint8_t out[RTC_RECORD_LEN], const rtc_record_t *r)
 				   : 0;
 	out[0] = (uint8_t)(index & 0xFF);
 	out[1] = (uint8_t)(index >> 8);
-	out[2] = (uint8_t)(clamp_box(r->box_set) | (clamp_box(r->prev_box) << 4));
-	out[3] = (uint8_t)((r->pending ? RTC_FLAG_BOX_PENDING : 0) |
-			   ((r->seq & 0x0F) << 1));
-	out[4] = (uint8_t)(RTC_MAGIC_HI | RTC_LAYOUT_VERSION);
-	const uint16_t crc = crc16_ccitt(out, 5);
-	out[5] = (uint8_t)(crc & 0xFF);
-	out[6] = (uint8_t)(crc >> 8);
+	out[2] = (uint8_t)(r->picks_woven & 0xFF);
+	out[3] = (uint8_t)((r->picks_woven >> 8) & 0xFF);
+	out[4] = (uint8_t)((r->picks_woven >> 16) & 0xFF);
+	out[5] = (uint8_t)((r->picks_woven >> 24) & 0xFF);
+	out[6] = (uint8_t)(clamp_box(r->box_set) | (clamp_box(r->prev_box) << 4));
+	out[7] = (uint8_t)((r->pending ? RTC_FLAG_BOX_PENDING : 0) |
+			   ((r->seq & 0x0F) << 1) |
+			   ((RTC_LAYOUT_VERSION & 0x07) << 5));
+	const uint16_t crc = crc16_ccitt(out, 8);
+	out[8] = (uint8_t)(crc & 0xFF);
+	out[9] = (uint8_t)(crc >> 8);
 }
 
 static bool unpack_record(const uint8_t in[RTC_RECORD_LEN], rtc_record_t *r)
 {
-	if ((in[4] & 0xF0) != RTC_MAGIC_HI)
-		return false;
-	if ((in[4] & 0x0F) != RTC_LAYOUT_VERSION)
+	if (((in[7] >> 5) & 0x07) != RTC_LAYOUT_VERSION)
 		return false;
 
-	const uint16_t stored_crc = (uint16_t)(in[5] | ((uint16_t)in[6] << 8));
-	if (stored_crc != crc16_ccitt(in, 5))
+	const uint16_t stored_crc =
+	    (uint16_t)(in[8] | ((uint16_t)in[9] << 8));
+	if (stored_crc != crc16_ccitt(in, 8))
 		return false;
 
 	const uint16_t index = (uint16_t)(in[0] | ((uint16_t)in[1] << 8));
 	if (index >= MAX_PICKS_TOTAL)
 		return false;
 
-	const uint8_t box = (uint8_t)(in[2] & 0x0F);
-	const uint8_t prev = (uint8_t)(in[2] >> 4);
+	const uint8_t box = (uint8_t)(in[6] & 0x0F);
+	const uint8_t prev = (uint8_t)(in[6] >> 4);
 	if (box > 4 || prev > 4)
 		return false;
 
 	r->pick_index = index;
+	r->picks_woven = (uint32_t)in[2] | ((uint32_t)in[3] << 8) |
+			 ((uint32_t)in[4] << 16) | ((uint32_t)in[5] << 24);
 	r->box_set = box;
 	r->prev_box = prev;
-	r->pending = (in[3] & RTC_FLAG_BOX_PENDING) != 0;
-	r->seq = (uint8_t)((in[3] >> 1) & 0x0F);
+	r->pending = (in[7] & RTC_FLAG_BOX_PENDING) != 0;
+	r->seq = (uint8_t)((in[7] >> 1) & 0x0F);
 	return true;
 }
 
@@ -182,6 +189,7 @@ bool runstate_save(void)
 	record.pick_index = (current_pick_index < 0)
 				? 0
 				: (uint16_t)current_pick_index;
+	record.picks_woven = (picks_woven < 0) ? 0u : (uint32_t)picks_woven;
 	record.seq = next_seq;
 	record.box_set = mirrored_box;
 	record.prev_box = mirrored_prev_box;
@@ -262,6 +270,7 @@ RunStateLoadResult runstate_load_latest(RunStateInfo *info)
 	}
 
 	current_pick_index = (int)best.pick_index;
+	picks_woven = (long)best.picks_woven;
 	next_seq = (uint8_t)((best.seq + 1) & 0x0F);
 	next_slot = (uint8_t)((best_slot + 1) % RTC_SLOT_COUNT);
 	pending_box = best.pending;
@@ -275,8 +284,9 @@ RunStateLoadResult runstate_load_latest(RunStateInfo *info)
 	if (read_failed)
 		platform_log_line(
 		    "[RTC] one slot unreadable; using the valid copy");
-	platform_log("[RTC] resumed at pick %d, BOX %d%s (slot %u, seq %u)\n",
-		     current_pick_index + 1, (int)best.box_set,
+	platform_log("[RTC] resumed at pick %d, %ld woven, BOX %d%s "
+		     "(slot %u, seq %u)\n",
+		     current_pick_index + 1, picks_woven, (int)best.box_set,
 		     pending_box ? " [box change pending]" : "",
 		     (unsigned)best_slot, (unsigned)best.seq);
 	return RUNSTATE_LOAD_FOUND;

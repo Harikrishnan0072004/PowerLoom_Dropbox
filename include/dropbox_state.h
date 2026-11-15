@@ -109,6 +109,9 @@ bool program_design(int start_view);
 void design_view(void);
 /** Validate and queue a replacement design for the machine loop to apply. */
 DesignRequestResult design_request_update(const PatternBlock *blocks, int count);
+/** Queue a design-source switch (DESIGN_SOURCE_USER/FACTORY). The machine
+ *  loop loads that design and resets to pick 1 without a restart. */
+DesignRequestResult design_request_source(uint8_t source);
 /** Apply a queued design; called from the machine loop only. */
 void design_service_pending(void);
 /** Copy the active design blocks; returns the number copied. */

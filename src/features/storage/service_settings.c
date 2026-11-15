@@ -1,5 +1,5 @@
 #include "../../../include/features/storage/service_settings.h"
-#include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/features/storage/storage_api.h"
 #include "../../../include/platform_api.h"
 
 #include <stddef.h>
@@ -65,7 +65,7 @@ void service_settings_load(void)
 
 	if (stored.magic != SERVICE_SETTINGS_MAGIC ||
 	    stored.version != SERVICE_SETTINGS_VERSION ||
-	    stored.source > DESIGN_SOURCE_FACTORY || stored.pin > 9999 ||
+	    stored.source > DESIGN_SOURCE_MAX || stored.pin > 9999 ||
 	    stored.checksum != settings_checksum(&stored)) {
 		settings_defaults();
 		platform_log_line(
@@ -75,8 +75,8 @@ void service_settings_load(void)
 
 	current = stored;
 	current_valid = true;
-	platform_log("[SERVICE] settings loaded (source %s)\n",
-		     current.source == DESIGN_SOURCE_FACTORY ? "FACTORY" : "USER");
+	platform_log("[SERVICE] settings loaded (source %u)\n",
+		     (unsigned)current.source);
 }
 
 static bool settings_ready(void)
@@ -109,7 +109,7 @@ bool service_settings_set_pin(uint16_t pin)
 
 bool service_settings_set_design_source(uint8_t source)
 {
-	if (source > DESIGN_SOURCE_FACTORY)
+	if (source > DESIGN_SOURCE_MAX)
 		return false;
 	settings_ready();
 	if (current.source == source)

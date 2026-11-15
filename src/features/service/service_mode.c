@@ -1,5 +1,5 @@
 #include "../../../include/features/service/service_mode.h"
-#include "../../../include/features/storage/eeprom_storage.h"
+#include "../../../include/features/service/design_source.h"
 #include "../../../include/features/storage/service_settings.h"
 #include "../../../include/features/display/lcd_driver.h"
 #include "../../../include/platform_api.h"
@@ -96,16 +96,30 @@ static void svc_draw_confirm(const char *question)
 #endif
 }
 
+static const char *svc_source_label(char *buf, size_t cap)
+{
+	const uint8_t source = service_settings_design_source();
+	if (source == DESIGN_SOURCE_FACTORY)
+		return "FACTORY";
+	if (source == DESIGN_SOURCE_USER)
+		return "USER";
+	snprintf(buf, cap, "SLOT %u",
+		 (unsigned)(source - DESIGN_SOURCE_SLOT_FIRST + 1));
+	return buf;
+}
+
 static void svc_draw_menu(void)
 {
-	const bool factory =
-	    service_settings_design_source() == DESIGN_SOURCE_FACTORY;
+	char label[12];
+	const char *source = svc_source_label(label, sizeof label);
 #if DROPBOX_LCD_16X2
 	lcd_print_line(0, "1 PIN  2 Design");
-	lcd_print_line(1, factory ? "FACTORY" : "USER");
+	lcd_print_line(1, source);
 #else
 	lcd_print_line(0, "1 Change PIN");
-	lcd_print_line(1, factory ? "2 Design: FACTORY" : "2 Design: USER");
+	char line[24];
+	snprintf(line, sizeof line, "2 Design: %s", source);
+	lcd_print_line(1, line);
 	lcd_print_line(2, "");
 	lcd_print_line(3, "");
 #endif
@@ -199,25 +213,11 @@ static void svc_switch_source(void)
 
 	const uint8_t source =
 	    to_factory ? DESIGN_SOURCE_FACTORY : DESIGN_SOURCE_USER;
-	if (!service_settings_set_design_source(source)) {
-		svc_notice(SVC_CROSS " SAVE FAILED");
+	if (!design_source_apply(source)) {
+		svc_notice(SVC_CROSS " SWITCH FAILED");
 		return;
 	}
 
-	if (source == DESIGN_SOURCE_FACTORY || !design_load_flash())
-		design_load_default();
-	if (!decompress_pattern()) {
-		design_load_default();
-		decompress_pattern();
-	}
-	current_pick_index = 0;
-	picks_woven = 0;
-	virtual_crank_angle = 0;
-	pick_incremented_flag = true;
-	mark_run_state_dirty();
-
-	platform_log("[SERVICE] design source = %s\n",
-		     source == DESIGN_SOURCE_FACTORY ? "FACTORY" : "USER");
 	svc_notice(source == DESIGN_SOURCE_FACTORY ? SVC_TICK " FACTORY DESIGN"
 						  : SVC_TICK " USER DESIGN");
 }
