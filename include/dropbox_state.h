@@ -6,7 +6,7 @@
 #include "feature_macros.h"
 #include "board_config.h"
 #include "platform_api.h"
-
+#include "features/keypad/keypad.h"
 typedef struct PatternBlock {
 	uint8_t box;
 	uint16_t picks;
@@ -74,21 +74,8 @@ extern MachineState machine_state;
 bool loom_running_live(void);
 /** True when no pick has advanced for the idle timeout. */
 bool loom_idle(void);
-
 /** Return the human-readable name for a box number. */
 const char *box_label(int box);
-/** Initialize and scan the keypad matrix. */
-void keypad_init(void);
-/** Scan the keypad matrix once without debounce. */
-char keypad_scan_raw(void);
-/** Debounce keypad input and optionally emit repeat events. */
-char keypad_read(bool allow_repeat);
-/** Read one debounced key event without auto-repeat. */
-char keypad_get_key(void);
-/** Read one debounced key event with auto-repeat enabled. */
-char keypad_get_key_repeat(void);
-/** Block until a non-repeating debounced key press is received. */
-char keypad_wait_key(void);
 /** Copy the built-in pattern into the active design. */
 void design_load_default(void);
 /** Return the total number of picks in the active design. */

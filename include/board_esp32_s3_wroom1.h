@@ -29,7 +29,7 @@
  * when DROPBOX_LCD_16X2=1. D7 is on IO43 (UART0 TX), which keeps the
  * I2C pins 8/9 free. */
 #define LCD_PIN_RS 16
-#define LCD_PIN_E 17
+#define LCD_PIN_E  17
 #define LCD_PIN_D4 10
 #define LCD_PIN_D5 21
 #define LCD_PIN_D6 14
@@ -42,6 +42,13 @@
 static const uint8_t bcd_pins[4] = {13, 14, 42, 48};
 static const uint8_t kp_row_pins[4] = {47, 18, 5, 4};
 static const uint8_t kp_col_pins[4] = {38, 39, 3, 15};
+
+/* TTP229 4x4 capacitive touch keypad, 2-wire serial mode.
+ * Reuses matrix keypad row pins; when DROPBOX_FEATURE_KEYPAD_TTP229 is set
+ * the matrix driver is not compiled, so these GPIOs are free.
+ * Wiring matches reference/ttp229_touch.ino: GPIO 4 = SCL, GPIO 5 = SDO. */
+#define KP_TTP229_SDO_PIN 5
+#define KP_TTP229_SCL_PIN 4
 
 //byte pin_rows[ROW_NUM] = {47, 18, 5, 4};
 //byte pin_column[COLUMN_NUM] = {38, 39, 3, 15};

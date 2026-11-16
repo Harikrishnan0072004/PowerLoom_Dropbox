@@ -123,6 +123,18 @@
 #error "16x2 LCD shares a pin with the BCD display: build with DROPBOX_FEATURE_BCD_DISPLAY=0"
 #endif
 
+/* The TTP229 backend is part of the keypad subsystem. */
+#if DROPBOX_FEATURE_KEYPAD_TTP229
+#undef DROPBOX_FEATURE_KEYPAD
+#define DROPBOX_FEATURE_KEYPAD 1
+#endif
+
+#if DROPBOX_FEATURE_KEYPAD && DROPBOX_FEATURE_KEYPAD_TTP229
+#if !defined(KP_TTP229_SDO_PIN) || !defined(KP_TTP229_SCL_PIN)
+#error "TTP229 keypad enabled but KP_TTP229_SDO_PIN / KP_TTP229_SCL_PIN are not defined in the board header"
+#endif
+#endif
+
 #define KP_ROWS 4
 #define KP_COLS 4
 #define KEY_DEBOUNCE_MS 25

@@ -41,10 +41,6 @@
 #define DROPBOX_CORE_ID() 0
 #endif
 
-const char keymap[KP_ROWS][KP_COLS] = {{'1', '2', '3', '4'},
-				       {'5', '6', '7', '8'},
-				       {'9', '0', '*', 'L'},
-				       {'B', 'R', '#', 'A'}};
 const PatternBlock default_spec[] = {{1, 80}, {2, 4},  {1, 4}, {2, 2}, {3, 30},
 				     {2, 2},  {4, 10}, {1, 2}, {2, 2}, {3, 30},
 				     {2, 2},  {1, 4},  {2, 4}, {4, 20}};
@@ -87,115 +83,6 @@ const char *box_label(int box)
 	}
 }
 
-/** Initialize keypad rows as high-impedance and columns as pulled-up inputs. */
-void keypad_init()
-{
-#if DROPBOX_FEATURE_KEYPAD
-	for (int r = 0; r < KP_ROWS; r++) {
-		pinMode(kp_row_pins[r], OUTPUT);
-		digitalWrite(kp_row_pins[r], LOW);
-		pinMode(kp_row_pins[r], INPUT);
-	}
-	for (int c = 0; c < KP_COLS; c++)
-		pinMode(kp_col_pins[c], INPUT_PULLUP);
-#endif
-}
-
-/** Scan the keypad matrix once and return the first currently pressed key. */
-char keypad_scan_raw()
-{
-#if DROPBOX_FEATURE_KEYPAD
-	if (ota_upload_active())
-		return 0;
-	for (int r = 0; r < KP_ROWS; r++) {
-		pinMode(kp_row_pins[r], OUTPUT);
-		delayMicroseconds(5);
-		for (int c = 0; c < KP_COLS; c++) {
-			if (digitalRead(kp_col_pins[c]) == LOW) {
-				pinMode(kp_row_pins[r], INPUT);
-				return keymap[r][c];
-			}
-		}
-		pinMode(kp_row_pins[r], INPUT);
-	}
-#endif
-	return 0;
-}
-
-/** Debounce keypad input and optionally emit repeat events for held keys. */
-char keypad_read(bool allow_repeat)
-{
-#if DROPBOX_FEATURE_KEYPAD
-	static char stable = 0;
-	static char candidate = 0;
-	static uint32_t settle_at = 0;
-	static uint32_t next_repeat = 0;
-
-	/* Driving the matrix while the flash log erases or writes internal
-	 * flash resets the chip, so skip this poll instead of scanning. The
-	 * debounce state is untouched, so the press is seen on the next pass. */
-	if (!flash_log_scan_lock())
-		return 0;
-
-	char now = keypad_scan_raw();
-	flash_log_scan_unlock();
-
-	uint32_t t = millis();
-
-	if (now != candidate) {
-		candidate = now;
-		settle_at = t + KEY_DEBOUNCE_MS;
-		return 0;
-	}
-	// Signed subtraction keeps the debounce deadline safe across millis()
-	// rollover.
-	if ((int32_t)(t - settle_at) < 0)
-		return 0;
-
-	if (candidate != stable) {
-		stable = candidate;
-		if (stable != 0) {
-			next_repeat = t + KEY_REPEAT_DELAY_MS;
-			Serial.printf("[KEY] '%c' pressed  (state=%d)\n",
-				      stable, machine_state);
-			return stable;
-		}
-		return 0;
-	}
-
-	if (allow_repeat && stable != 0 && (int32_t)(t - next_repeat) >= 0) {
-		next_repeat = t + KEY_REPEAT_RATE_MS;
-		Serial.printf("[KEY] '%c' repeat   (state=%d)\n", stable,
-			      machine_state);
-		return stable;
-	}
-	return 0;
-#else
-	(void)allow_repeat;
-	return 0;
-#endif
-}
-
-/** Read one debounced key event without auto-repeat. */
-char keypad_get_key()
-{
-	return keypad_read(false);
-}
-/** Read one debounced key event with auto-repeat enabled. */
-char keypad_get_key_repeat()
-{
-	return keypad_read(true);
-}
-
-/** Block until a non-repeating debounced key press is received. */
-char keypad_wait_key()
-{
-	char k;
-	while ((k = keypad_get_key()) == 0) {
-		delay(1);
-	}
-	return k;
-}
 
 /** Copy the built-in pattern into the active design. */
 void design_load_default()
