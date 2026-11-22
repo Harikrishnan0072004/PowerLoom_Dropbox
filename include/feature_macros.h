@@ -151,11 +151,10 @@
  * overflow it, so it stops at 6000 and leaves ~14 KB for the rest of the
  * firmware. The S3 and RP2040 have room for the full range.
  *
- * Every board now caps a design at 500 blocks. A stored design costs
- * 3 bytes per block in the compact v5 record, so 500 blocks plus a 16-byte
- * name is a 1522-byte NVS blob, which stays inside one NVS chunk; 999 blocks
- * would spill across pages of the 20 KB NVS partition. 500 also keeps four RAM
- * block arrays affordable on the classic board and fits the 16x2 display. */
+ * Every board now caps a design at 500 blocks. The compact v7 record uses
+ * 2 bytes per block, so 500 blocks plus a 16-byte name is a 1021-byte NVS
+ * blob. The cap also keeps four RAM block arrays affordable on the classic
+ * board and fits the 16x2 display. */
 #define MAX_BLOCKS 500
 #if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) || \
 	defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)

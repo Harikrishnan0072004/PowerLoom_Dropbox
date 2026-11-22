@@ -14,7 +14,9 @@ Conventions:
 - `MAX_PICKS_TOTAL = 9999`, `MAX_PICKS_PER_BLOCK = 9999`, `MAX_BLOCKS = 500`,
   `DESIGN_RECORD_NAME_MAX = 16` on S3.
 - Two integrity schemes are in use: **CRC-16/CCITT** (poly 0x1021, init 0xFFFF)
-  in the RTC and design records, and **FNV-1a 32-bit** (offset 2166136261,
+  in the RTC and design records, 
+
+  and **FNV-1a 32-bit** (offset 2166136261,
   prime 16777619) in the EEPROM run-state record.
 
 ---
@@ -132,66 +134,88 @@ EEPROM page; the last page is the self-test page.
 
 ---
 
-## 3. Design storage (ESP32-S3, NVS) — v5 record, 9–1,522 B
+## 3. Design storage (ESP32-S3, NVS) — v7 record, 7–1,021 B
 
 One NVS blob per slot, key `d0..d15`, namespace `dbx`. Slot 0 is the boot
 design; slots 1–15 are web-named designs.
 
-### Bitfield schematic (header + variable tail)
+The reader and writer support **v7 only**. Existing v5/v6 blobs are rejected
+and are not migrated; erase old saved designs or start with fresh NVS before
+relying on saved designs with this firmware.
+
+At boot, an ESP32/NVS build prints:
+
+```text
+Design record format: v7 only
+```
+
+When slot 0 is selected as the active user design, its load result is also
+logged:
+
+```text
+[DESIGN] loaded v7 record (N blocks)
+[DESIGN] no saved v7 record found
+[DESIGN] saved record invalid/unsupported; v7 is required
+```
+
+### Record layout
 
 ```
- bit 0      7 8      23 24     31 32                 32+8L-1 │ 24·n bits │ last 16
-┌───────────┬──────────┬──────────┬───────────────────────────┬───────────┬──────────┐
-│ version 8 │ count u16│ name_len │        name 8·L           │ block[]   │ CRC-16   │
-│  [0..7]   │ [8..23]  │ [24..31] │ [32 .. 32+8L-1]           │ 24 b each │ [..-16..]│
-│ byte 0    │ bytes 1-2│ byte 3   │ bytes 4..4+L-1            │ 3 B each  │ last 2 B │
-└───────────┴──────────┴──────────┴───────────────────────────┴───────────┴──────────┘
+┌─────────────────────┬──────────┬────────────────┬────────────────┬──────────┐
+│ packed version/block│ name_len │ name (0..16 B) │ block[] (2 B  )│ CRC-16   │
+│ count.bytes 0..1    │ byte 2   │ from byte 3    │ after name     │ last 2 B │
+└─────────────────────┴──────────┴────────────────┴────────────────┴──────────┘
 ```
 
-### Header bit table
+The two-byte little-endian header packs the 9-bit block count in bits 0–8 and
+the 7-bit version in bits 9–15. The count range is 1–500 in this product.
 
-| Bit range | Width | Field | Notes |
+| Header bits | Width | Field | Notes |
 | --- | --- | --- | --- |
-| 0–7 | 8 | `version` | = 5 |
-| 8–23 | 16 | `count` u16 | blocks, 1–500, LE |
-| 24–31 | 8 | `name_len` L | 0–16 |
-| 32 … 32+8L−1 | 8·L | `name` | printable ASCII 0x20–0x7E |
-| then 24·n | 24 / block | `block[]` | see below |
-| last 16 | 16 | CRC-16/CCITT | over every bit before it |
+| 0–8 | 9 | `count` | blocks, 1–500 |
+| 9–15 | 7 | `version` | = 7 |
 
-### One block — 24-bit bitfield
+After the packed header, byte 2 stores `name_len` (0–16), followed by a
+printable-ASCII name. The CRC-16/CCITT covers all bytes before its two-byte
+little-endian checksum.
+
+### One block — 16-bit bitfield
 
 ```
- byte 3i+0     3i+1      3i+2
+ bits 0..1     bits 2..15
 ┌────────────┬───────────────────┐
-│ box u8     │ picks u16 LE      │
-│ [0..7]     │ [8..23]           │
+│ box - 1    │ picks - 1         │
+│ 2 bits     │ 14 bits           │
 └────────────┴───────────────────┘
 ```
 
-| Offset in block | Width | Field | Notes |
+| Bits in block | Width | Field | Notes |
 | --- | --- | --- | --- |
-| +0 | 8 | `box` | 1–4 |
-| +8 | 16 | `picks` u16 LE | 1–9999 |
+| 0–1 | 2 | `box - 1` | encodes box 1–4 |
+| 2–15 | 14 | `picks - 1` | encodes picks 1–9999 |
 
 ### Byte table (L = name length, n = block count)
 
 | Bytes | Bits | Field |
 | --- | --- | --- |
-| 0 | 0–7 | `version` |
-| 1–2 | 8–23 | `count` u16 LE |
-| 3 | 24–31 | `name_len` |
-| 4 … 4+L−1 | 32 … 32+8L−1 | `name` |
-| 4+L+3i … 4+L+3i+2 | per block | `box` u8 + `picks` u16 LE |
+| 0–1 | header | packed count (bits 0–8) and version (bits 9–15), LE |
+| 2 | 16–23 | `name_len` |
+| 3 … 3+L−1 | name | printable ASCII |
+| 3+L+2i … 4+L+2i | per block | packed `box - 1` and `picks - 1`, LE |
 | end−2, end−1 | last 16 | CRC-16/CCITT |
 
 ### Size table
 
-| Case | Header | Name | Blocks | CRC | Total bits | Total bytes |
+The design name is variable length: for an entered name of `L` characters
+(`0 <= L <= 16`), it occupies `8L` bits. The record size is
+`2n + 5 + L` bytes; 128 name bits is only the 16-character maximum.
+
+| Case | Header | Name bits (`8L`) | Blocks | CRC | Total bits | Total bytes |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 block, no name | 32 | 0 | 24 | 16 | 72 | **9** |
-| 50 blocks, no name | 32 | 0 | 1,200 | 16 | 1,248 | **156** |
-| 500 blocks, 16-char name | 32 | 128 | 12,000 | 16 | 12,176 | **1,522 (max)** |
+| 1 block, no name | 24 | 0 | 16 | 16 | 56 | **7** |
+| 50 blocks, no name | 24 | 0 | 800 | 16 | 840 | **105** |
+| 500 blocks, no name | 24 | 0 | 8,000 | 16 | 8,040 | **1,005** |
+| 500 blocks, 16-char name (maximum) | 24 | 128 (maximum) | 8,000 | 16 | 8,168 | **1,021 (max)** |
 
 ### NVS entry accounting (1 entry = 32 B = 256 bits)
 
@@ -199,9 +223,9 @@ Entries per record = `1 (index) + ceil(bytes / 32)`.
 
 | Case | Record B | Payload entries | Index | Total entries | Total bits |
 | --- | --- | --- | --- | --- | --- |
-| 1 block, no name | 9 | 1 | 1 | 2 | 512 |
-| 50 blocks, no name | 156 | 5 | 1 | 6 | 1,536 |
-| 500 blocks + 16-char name | 1,522 | 48 | 1 | 49 | 12,544 |
+| 1 block, no name | 7 | 1 | 1 | 2 | 512 |
+| 50 blocks, no name | 105 | 4 | 1 | 5 | 1,280 |
+| 500 blocks + 16-char name | 1,021 | 32 | 1 | 33 | 8,448 |
 
 ### Partition budget
 
@@ -212,8 +236,10 @@ Entries per record = `1 (index) + ceil(bytes / 32)`.
 | Compaction reserve (126 entries) | 4,032 | 32,256 |
 | Usable for data (~514 entries) | ~16,448 | ~131,584 |
 
-Consequence: 16 full 500-block designs need 784 entries and do **not** fit;
-about 10 max-size designs fit, and typical smaller designs fit all 16 slots.
+Consequence: 16 full 500-block designs need 528 entries and do **not** fit
+within the 514 entries left after the compaction reserve, even before other
+NVS users are counted. The actual number of max-size designs is lower because
+Wi-Fi credentials and settings use the same partition.
 
 ---
 

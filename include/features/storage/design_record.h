@@ -1,7 +1,8 @@
-/* Compact design record (v5): 3 bytes per block plus an optional name.
- *   [version 1][count 2 LE][name_len 1][name 0..16][box 1, picks 2 LE] x n
+/* Compact design record (v7): 2 bytes per block plus an optional name.
+ *   [version 7 bits + count 9 bits, LE][name_len 1][name 0..16]
+ *   [box - 1: 2 bits, picks - 1: 14 bits] x n
  *   [crc16 2 LE]
- * No magic: the version byte rejects erased flash and the CRC rejects
+ * No magic: the version field rejects erased flash and the CRC rejects
  * damaged data. The name lives inside the CRC so a rename cannot leave a
  * record whose label belongs to another design. */
 #pragma once
@@ -12,14 +13,18 @@
 
 #include "../../dropbox_state.h"
 
+#if MAX_BLOCKS > 511
+#error "Packed design records support at most 511 blocks"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define DESIGN_RECORD_VERSION 5
+#define DESIGN_RECORD_VERSION 7
 #define DESIGN_RECORD_NAME_MAX 16
-/* version + count + name length + checksum */
-#define DESIGN_RECORD_FIXED 6
+/* packed version/count + name length + CRC */
+#define DESIGN_RECORD_FIXED 5
 
 /** Bytes a record with `count` blocks and a `name_len` name occupies. */
 size_t design_record_bytes(int count, size_t name_len);

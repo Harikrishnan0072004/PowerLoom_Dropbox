@@ -363,3 +363,23 @@ Display command help:
 
 The script discovers models from DROPBOX_MODEL_* identifiers in
 include/feature_macros.h and matching profile headers in models/.
+
+
+Region,Size (KB),Size (MB)
+Bootloader + Partition Table (0x0000–0x8FFF),36 KB,0.0352 MB
+nvs (0x9000–0xDFFF),20 KB,0.0195 MB
+otadata (0xE000–0xFFFF),8 KB,0.0078 MB
+app0 + app1,"12,288 KB",12.0000 MB
+littlefs,"3,904 KB",3.8125 MB
+coredump,128 KB,0.1250 MB
+Total,"16,384 KB",16.0000 MB
+
+
+
+4 KB (0.0625 MB): Bootloader (32 KB) + Partition Table (4 KB) + nvs (20 KB) + otadata (8 KB) — everything before app0 at 0x10000.
+
+
+128 KB (0.1250 MB): Your coredump partition at the very end
+Rounding (0.0025 MB): littlefs is actually 3.8125 MB, not 3.81 MB
+
+0.0625 +6 +6  3.8125 = 0.125 = 16.00MB

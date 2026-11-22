@@ -100,9 +100,19 @@ bool design_load_flash(void)
 {
 	int count = 0;
 	if (!design_store_load(DESIGN_STORE_ACTIVE_SLOT, NULL, 0, design_spec,
-			       MAX_BLOCKS, &count))
+			       MAX_BLOCKS, &count)) {
+		if (design_store_exists(DESIGN_STORE_ACTIVE_SLOT))
+			platform_log("[DESIGN] saved record invalid/unsupported; "
+				     "v%d is required\n",
+				     DESIGN_RECORD_VERSION);
+		else
+			platform_log("[DESIGN] no saved v%d record found\n",
+				     DESIGN_RECORD_VERSION);
 		return false;
+	}
 	spec_count = count;
+	platform_log("[DESIGN] loaded v%d record (%d blocks)\n",
+		     DESIGN_RECORD_VERSION, count);
 	return true;
 }
 

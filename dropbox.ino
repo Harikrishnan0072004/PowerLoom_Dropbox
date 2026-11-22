@@ -10,6 +10,7 @@
 
 #include "include/dropbox_state.h"
 #include "include/features/storage/storage_api.h"
+#include "include/features/storage/design_record.h"
 #include "include/features/storage/service_settings.h"
 #include "include/features/service/service_mode.h"
 #include "include/features/service/design_source.h"
@@ -825,6 +826,10 @@ void setup()
 		      DROPBOX_PRODUCT_NAME);
 #if DROPBOX_FEATURE_FIRMWARE_VERSION
 	Serial.printf("  Firmware version: %s\n", DROPBOX_FIRMWARE_VERSION);
+#endif
+#if DROPBOX_DESIGN_STORE_NVS
+	Serial.printf("  Design record format: v%d only\n",
+		      DESIGN_RECORD_VERSION);
 #endif
 	Serial.println("=================================================");
 

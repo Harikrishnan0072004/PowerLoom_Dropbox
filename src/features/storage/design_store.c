@@ -18,7 +18,7 @@ uint32_t design_store_entries_for(size_t bytes)
 
 #define DESIGN_STORE_NS "dbx"
 #define STORE_BUF_BYTES                                                    \
-	(3 * MAX_BLOCKS + DESIGN_RECORD_FIXED + DESIGN_RECORD_NAME_MAX)
+	(2 * MAX_BLOCKS + DESIGN_RECORD_FIXED + DESIGN_RECORD_NAME_MAX)
 
 /* machine-loop record buffer (save/load) */
 static uint8_t loop_buf[STORE_BUF_BYTES];
