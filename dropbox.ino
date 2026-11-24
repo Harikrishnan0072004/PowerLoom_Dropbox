@@ -108,6 +108,10 @@ bool decompress_pattern()
 	for (int i = 0; i < spec_count; i++) {
 
 		const uint16_t picks = packed_block_picks(&design_spec[i]);
+		if (picks > MAX_PICKS_PER_BLOCK) {
+			total_picks = 0;
+			return false;
+		}
 		shuttle_block_start[i + 1] = shuttle_block_start[i] + picks;
 		index += picks;
 		if (index > MAX_PICKS_TOTAL) {
@@ -675,7 +679,7 @@ static void jump_to_pick(int pick)
 
 typedef struct {
 	uint8_t cmd;
-	uint16_t value;
+	uint32_t value;
 	uint32_t ms;
 } panel_cmd_t;
 
@@ -686,7 +690,7 @@ static volatile uint8_t panel_cmd_tail;
 static portMUX_TYPE panel_cmd_mux = portMUX_INITIALIZER_UNLOCKED;
 #endif
 
-bool panel_command_post(uint8_t cmd, uint16_t value)
+bool panel_command_post(uint8_t cmd, uint32_t value)
 {
 	if (cmd < PANEL_CMD_JOG_FWD || cmd > PANEL_CMD_PICK_AT)
 		return false;
@@ -715,7 +719,7 @@ static void panel_command_service(void)
 {
 	while (panel_cmd_tail != panel_cmd_head) {
 		const uint8_t cmd = panel_cmd_queue[panel_cmd_tail].cmd;
-		const uint16_t value = panel_cmd_queue[panel_cmd_tail].value;
+		const uint32_t value = panel_cmd_queue[panel_cmd_tail].value;
 		const uint32_t queued_ms = panel_cmd_queue[panel_cmd_tail].ms;
 		panel_cmd_tail =
 		    (uint8_t)((panel_cmd_tail + 1) % PANEL_CMD_QUEUE_LEN);

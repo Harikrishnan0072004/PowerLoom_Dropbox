@@ -137,7 +137,7 @@ bool design_update_pending(void);
 /** Queue one panel command for the machine loop; value is the 1-based pick
  *  for PANEL_CMD_PICK_AT and 0 otherwise. False when the queue is full; the
  *  web handler turns that into a retryable error. */
-bool panel_command_post(uint8_t cmd, uint16_t value);
+bool panel_command_post(uint8_t cmd, uint32_t value);
 /** Handle the operator menu for reviewing or replacing the design. */
 void run_menu(void);
 /** Refresh the displays for the selected pattern entry. */

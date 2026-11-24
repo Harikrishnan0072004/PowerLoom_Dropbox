@@ -23,8 +23,8 @@
 #elif defined(ARDUINO_ARCH_ESP32)
 /* ARDUINO_ESP32S3_DEV comes from the compile command line, so it is visible
  * even in C translation units that include this header before Arduino.h. */
-#if defined(ARDUINO_ESP32S3_DEV) || defined(CONFIG_IDF_TARGET_ESP32S3) || \
-	defined(DROPBOX_BOARD_ESP32_S3)
+#if defined(ARDUINO_ESP32S3_DEV) || defined(CONFIG_IDF_TARGET_ESP32S3) ||      \
+    defined(DROPBOX_BOARD_ESP32_S3)
 #include "board_esp32_s3_wroom1.h"
 #else
 #include "board_esp32_wroom.h"
@@ -43,8 +43,8 @@
 #undef DROPBOX_FEATURE_OTA
 #define DROPBOX_FEATURE_OTA 0
 #endif
-#if defined(DROPBOX_BOARD_HAS_USB_MASS_STORAGE) && \
-	!DROPBOX_BOARD_HAS_USB_MASS_STORAGE
+#if defined(DROPBOX_BOARD_HAS_USB_MASS_STORAGE) &&                             \
+    !DROPBOX_BOARD_HAS_USB_MASS_STORAGE
 #undef DROPBOX_FEATURE_USB_MASS_STORAGE
 #define DROPBOX_FEATURE_USB_MASS_STORAGE 0
 #endif
@@ -69,9 +69,10 @@
 /* The run-state record lives in exactly one medium; both sides implement the
  * same API declared in include/features/storage/storage_api.h. */
 #if DROPBOX_FEATURE_RUNSTATE_EEPROM && DROPBOX_FEATURE_RUNSTATE_RTC
-#error "Run-state storage is either the external EEPROM or the RTC SRAM, not both"
+#error                                                                         \
+    "Run-state storage is either the external EEPROM or the RTC SRAM, not both"
 #endif
-#define DROPBOX_FEATURE_RUNSTATE_STORAGE \
+#define DROPBOX_FEATURE_RUNSTATE_STORAGE                                       \
 	(DROPBOX_FEATURE_RUNSTATE_EEPROM || DROPBOX_FEATURE_RUNSTATE_RTC)
 
 #define LCD_BIT_RS 0x01
@@ -86,18 +87,20 @@
 #define LCD_COLS 16
 #define LCD_ROWS 2
 /* The parallel pins are board wiring and live in the board header. */
-#if !defined(LCD_PIN_RS) || !defined(LCD_PIN_E) || !defined(LCD_PIN_D4) ||          \
+#if !defined(LCD_PIN_RS) || !defined(LCD_PIN_E) || !defined(LCD_PIN_D4) ||     \
     !defined(LCD_PIN_D5) || !defined(LCD_PIN_D6) || !defined(LCD_PIN_D7)
-#error "16x2 LCD pins are not defined for this board: add LCD_PIN_* to its board header"
+#error                                                                         \
+    "16x2 LCD pins are not defined for this board: add LCD_PIN_* to its board header"
 #endif
 
-#define DROPBOX_LCD_USES_PIN(p)                                            \
-	((p) == LCD_PIN_RS || (p) == LCD_PIN_E || (p) == LCD_PIN_D4 ||     \
+#define DROPBOX_LCD_USES_PIN(p)                                                \
+	((p) == LCD_PIN_RS || (p) == LCD_PIN_E || (p) == LCD_PIN_D4 ||         \
 	 (p) == LCD_PIN_D5 || (p) == LCD_PIN_D6 || (p) == LCD_PIN_D7)
 
 /* Refuse combinations that would drive one line from two places. */
 #if DROPBOX_FEATURE_HEARTBEAT && DROPBOX_LCD_USES_PIN(HB_LED)
-#error "16x2 LCD shares a pin with HB_LED: build with DROPBOX_FEATURE_HEARTBEAT=0"
+#error                                                                         \
+    "16x2 LCD shares a pin with HB_LED: build with DROPBOX_FEATURE_HEARTBEAT=0"
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_STORAGE && DROPBOX_LCD_USES_PIN(I2C_SDA)
 #error "16x2 LCD shares a pin with I2C SDA: build with run-state storage off"
@@ -110,17 +113,19 @@
 /* The S3 warp/weft inputs sit on the I2C pins, and the 20x4 LCD and the
  * run-state EEPROM both drive that bus. Refuse the combination instead of
  * silently breaking the sensor reads. */
-#if defined(WARP_SENSE_PIN) && \
-    (DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE) && \
-    (DROPBOX_FEATURE_RUNSTATE_STORAGE ||                          \
+#if defined(WARP_SENSE_PIN) &&                                                 \
+    (DROPBOX_FEATURE_WARP_SENSE || DROPBOX_FEATURE_WEFT_SENSE) &&              \
+    (DROPBOX_FEATURE_RUNSTATE_STORAGE ||                                       \
      (DROPBOX_FEATURE_LCD && !DROPBOX_LCD_16X2))
-#error "Warp/weft sensors use the I2C pins: build with run-state storage off and the 16x2 LCD (or LCD=0)"
+#error                                                                         \
+    "Warp/weft sensors use the I2C pins: build with run-state storage off and the 16x2 LCD (or LCD=0)"
 #endif
 
 /* bcd_pins[] is an array, so this one stays a flag check: on every board
  * that wires a 16x2 today the BCD pins overlap the LCD lines. */
 #if DROPBOX_LCD_16X2 && DROPBOX_FEATURE_BCD_DISPLAY
-#error "16x2 LCD shares a pin with the BCD display: build with DROPBOX_FEATURE_BCD_DISPLAY=0"
+#error                                                                         \
+    "16x2 LCD shares a pin with the BCD display: build with DROPBOX_FEATURE_BCD_DISPLAY=0"
 #endif
 
 /* The TTP229 backend is part of the keypad subsystem. */
@@ -131,7 +136,8 @@
 
 #if DROPBOX_FEATURE_KEYPAD && DROPBOX_FEATURE_KEYPAD_TTP229
 #if !defined(KP_TTP229_SDO_PIN) || !defined(KP_TTP229_SCL_PIN)
-#error "TTP229 keypad enabled but KP_TTP229_SDO_PIN / KP_TTP229_SCL_PIN are not defined in the board header"
+#error                                                                         \
+    "TTP229 keypad enabled but KP_TTP229_SDO_PIN / KP_TTP229_SCL_PIN are not defined in the board header"
 #endif
 #endif
 
@@ -155,9 +161,9 @@
  * 1024 bytes. The cap also keeps four RAM block arrays affordable on the
  * classic board and fits the 16x2 display. */
 #define MAX_BLOCKS 500
-#if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) || \
-	defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
-#define MAX_PICKS_TOTAL 9999
+#if defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ESP32S3_DEV) ||            \
+    defined(CONFIG_IDF_TARGET_ESP32S3) || defined(DROPBOX_BOARD_ESP32_S3)
+#define MAX_PICKS_TOTAL 99999
 #else
 #define MAX_PICKS_TOTAL 6000
 #endif

@@ -28,13 +28,15 @@
 #include "../../../include/firmware_version.h"
 #include "../../../include/platform_api.h"
 
-
-#define WP_HOSTNAME        "tilt-loom"   // http://tilt-loom.local
-#define WP_AP_PASS         "tiltloom"    // setup access point password (WPA2 needs 8+ characters)
-#define WP_CONNECT_MS      20000         // first connect attempt at boot
-#define WP_RETRY_MS        30000         // while not joined: try the saved network again this often
-#define WP_CONFIRM_MS      60000         // a new firmware must run this long before it is marked good
-#define WP_TASK_STACK      32768
+#define WP_HOSTNAME "tilt-loom" // http://tilt-loom.local
+#define WP_AP_PASS                                                             \
+	"tiltloom" // setup access point password (WPA2 needs 8+ characters)
+#define WP_CONNECT_MS 20000 // first connect attempt at boot
+#define WP_RETRY_MS                                                            \
+	30000 // while not joined: try the saved network again this often
+#define WP_CONFIRM_MS                                                          \
+	60000 // a new firmware must run this long before it is marked good
+#define WP_TASK_STACK 32768
 
 // Setup access point (192.168.4.1) once the board has joined the saved network.
 // 1 = keep it running: direct access even when the router works.
@@ -44,7 +46,8 @@
 #define DROPBOX_WIFI_AP_STAYS_ON 0
 #endif
 
-namespace {
+namespace
+{
 
 WebServer server(80);
 DNSServer dns;
@@ -125,12 +128,16 @@ static void running_firmware_build(char *out, size_t capacity)
 {
 	const esp_app_desc_t *description = esp_app_get_description();
 	if (description)
-		snprintf(out, capacity, "%s %s", description->date, description->time);
+		snprintf(out, capacity, "%s %s", description->date,
+			 description->time);
 	else
 		snprintf(out, capacity, "unknown");
 }
 
-extern "C" bool verifyRollbackLater() { return true; }
+extern "C" bool verifyRollbackLater()
+{
+	return true;
+}
 
 static void refresh_firmware_info()
 {
@@ -159,8 +166,9 @@ static void confirm_firmware()
 	if (esp_ota_get_state_partition(running, &state) == ESP_OK &&
 	    state == ESP_OTA_IMG_PENDING_VERIFY) {
 		esp_ota_mark_app_valid_cancel_rollback();
-		platform_log("[OTA] new firmware confirmed (slot %s), rollback cancelled\n",
-			      running->label);
+		platform_log("[OTA] new firmware confirmed (slot %s), rollback "
+			     "cancelled\n",
+			     running->label);
 	}
 	refresh_firmware_info();
 }
@@ -189,8 +197,8 @@ static void ap_start()
 	WiFi.mode(WIFI_AP_STA);
 	WiFi.softAP(apSsid, WP_AP_PASS);
 	apOn = true;
-	platform_log("[WiFi] AP on: %s  password: %s  http://%s\n",
-		      apSsid, WP_AP_PASS, WiFi.softAPIP().toString().c_str());
+	platform_log("[WiFi] AP on: %s  password: %s  http://%s\n", apSsid,
+		     WP_AP_PASS, WiFi.softAPIP().toString().c_str());
 }
 
 static void ap_stop()
@@ -258,7 +266,8 @@ static void handle_save()
 	p.putString("ssid", ssid);
 	p.putString("pass", pass);
 	p.end();
-	platform_log("[WiFi] new network saved: %s, restarting\n", ssid.c_str());
+	platform_log("[WiFi] new network saved: %s, restarting\n",
+		     ssid.c_str());
 
 	server.send(200, "text/plain",
 		    "Saved. Panel restarts now and joins " + ssid + ".");
@@ -273,7 +282,8 @@ static void handle_wifi_reset()
 	p.remove("ssid");
 	p.remove("pass");
 	p.end();
-	platform_log_line("[WiFi] saved network cleared, restarting into setup AP");
+	platform_log_line(
+	    "[WiFi] saved network cleared, restarting into setup AP");
 
 	server.send(200, "text/plain",
 		    "Network forgotten. Restarting into setup mode.");
@@ -289,22 +299,27 @@ static void handle_info()
 	bool sta = WiFi.status() == WL_CONNECTED;
 	DesignStoreSpace nvs;
 	design_store_space(&nvs);
-	const char *state = firmwareInfo.state == WIFI_FW_STATE_PENDING ? "pending" :
-			    firmwareInfo.state == WIFI_FW_STATE_CONFIRMED ? "confirmed" : "unknown";
+	const char *state =
+	    firmwareInfo.state == WIFI_FW_STATE_PENDING	    ? "pending"
+	    : firmwareInfo.state == WIFI_FW_STATE_CONFIRMED ? "confirmed"
+							    : "unknown";
 	String json = "{";
 	json += "\"build\":\"" + json_escape(String(build)) + "\",";
 	json += "\"slot\":\"" + String(running ? running->label : "?") + "\",";
 	json += "\"state\":\"" + String(state) + "\",";
 	json += "\"sta\":" + String(sta ? "true" : "false") + ",";
-	json += "\"ssid\":\"" + json_escape(sta ? WiFi.SSID() : String("")) + "\",";
-	json += "\"ip\":\"" + (sta ? WiFi.localIP().toString() : String("")) + "\",";
+	json +=
+	    "\"ssid\":\"" + json_escape(sta ? WiFi.SSID() : String("")) + "\",";
+	json += "\"ip\":\"" + (sta ? WiFi.localIP().toString() : String("")) +
+		"\",";
 	json += "\"rssi\":" + String(sta ? WiFi.RSSI() : 0) + ",";
 	json += "\"ap\":" + String(apOn ? "true" : "false") + ",";
 	json += "\"freeHeap\":" + String(ESP.getFreeHeap()) + ",";
 	json += "\"freePsram\":" + String(ESP.getFreePsram()) + ",";
 	json += "\"nvsUsed\":" + String(nvs.used_bytes) + ",";
 	json += "\"nvsTotal\":" + String(nvs.total_bytes) + ",";
-	json += "\"taskStackFree\":" + String(uxTaskGetStackHighWaterMark(NULL));
+	json +=
+	    "\"taskStackFree\":" + String(uxTaskGetStackHighWaterMark(NULL));
 	json += "}";
 	server.send(200, "application/json", json);
 }
@@ -316,8 +331,7 @@ static void handle_running()
 	const bool idx_valid = total_picks > 0 && idx >= 0 && idx < total_picks;
 	uint8_t box = 0, next_box = 0;
 	uint16_t set_pos = 0, set_len = 0, next_len = 0;
-	if (idx_valid &&
-	    design_pick_info(idx, &box, &set_pos, &set_len)) {
+	if (idx_valid && design_pick_info(idx, &box, &set_pos, &set_len)) {
 		const int next_idx = wrap_pick(idx + (set_len - set_pos) + 1);
 		design_pick_info(next_idx, &next_box, NULL, &next_len);
 	}
@@ -326,8 +340,12 @@ static void handle_running()
 	json += "\"valid\":true,";
 	json += "\"link\":true,";
 	json += "\"usb\":false,";
-	json += "\"running\":" + String(loom_running_live() ? "true" : "false") + ",";
-	json += "\"jam\":" + String(machine_state == ST_JAM ? "true" : "false") + ",";
+	json +=
+	    "\"running\":" + String(loom_running_live() ? "true" : "false") +
+	    ",";
+	json +=
+	    "\"jam\":" + String(machine_state == ST_JAM ? "true" : "false") +
+	    ",";
 	json += "\"busy\":0,";
 	json += "\"test_mode\":0,";
 	json += "\"runmode\":1,";
@@ -343,7 +361,8 @@ static void handle_running()
 	json += "\"folder\":\"-\",";
 	json += "\"col\":[";
 	json += "{\"file\":\"-\",\"pick\":" + String(idx + 1) +
-		",\"total\":" + String(total_picks) + ",\"repeat\":" + String(picks_woven) + "}";
+		",\"total\":" + String(total_picks) +
+		",\"repeat\":" + String(picks_woven) + "}";
 	json += "]}";
 	server.sendHeader("Cache-Control", "no-store");
 	server.send(200, "application/json", json);
@@ -383,7 +402,8 @@ static void handle_design_get()
 	json += "\"max_picks\":" + String(MAX_PICKS_TOTAL) + ",";
 	json += "\"source_id\":" + String(source) + ",";
 	json += "\"source_name\":\"" +
-		json_escape(design_slot_name(design_source_slot(source))) + "\",";
+		json_escape(design_slot_name(design_source_slot(source))) +
+		"\",";
 	json += "\"colors\":[";
 	for (int i = 0; i < 4; i++) {
 		char hex[8];
@@ -393,10 +413,11 @@ static void handle_design_get()
 		json += "\"" + String(hex) + "\"";
 	}
 	json += "],";
-	json += "\"last\":{\"state\":\"" + String(design_update_label(state)) +
-		"\",\"age_ms\":" +
-		String(state == DESIGN_UPDATE_NONE ? 0 : design_update_age_ms()) +
-		"},";
+	json +=
+	    "\"last\":{\"state\":\"" + String(design_update_label(state)) +
+	    "\",\"age_ms\":" +
+	    String(state == DESIGN_UPDATE_NONE ? 0 : design_update_age_ms()) +
+	    "},";
 	json += "\"pending\":" +
 		String(design_update_pending() ? "true" : "false") + ",";
 	json += "\"blocks\":[";
@@ -498,7 +519,8 @@ static String design_slot_name(int slot)
 static void append_design_json(String &json, int slot, bool first)
 {
 	DesignStoreInfo info;
-	const bool stored = slot >= 0 && design_store_info((uint8_t)slot, &info);
+	const bool stored =
+	    slot >= 0 && design_store_info((uint8_t)slot, &info);
 
 	String name;
 	if (slot < 0) {
@@ -528,7 +550,8 @@ static void append_design_json(String &json, int slot, bool first)
 	json += "\"picks\":" + String(stored ? info.picks : 0) + ",";
 	json += "\"stored\":" + String(stored ? "true" : "false") + ",";
 	json += "\"active\":" +
-		String(service_settings_design_source() == source ? "true" : "false") +
+		String(service_settings_design_source() == source ? "true"
+								  : "false") +
 		"}";
 }
 
@@ -547,8 +570,8 @@ static void handle_designs_get()
 	json += "\"designs\":[";
 	append_design_json(json, -1, true);
 	append_design_json(json, DESIGN_STORE_ACTIVE_SLOT, false);
-	for (uint8_t slot = DESIGN_STORE_ACTIVE_SLOT + 1; slot < DESIGN_STORE_SLOTS;
-	     slot++) {
+	for (uint8_t slot = DESIGN_STORE_ACTIVE_SLOT + 1;
+	     slot < DESIGN_STORE_SLOTS; slot++) {
 		if (design_store_exists(slot))
 			append_design_json(json, slot, false);
 	}
@@ -583,7 +606,8 @@ static void handle_designs_add()
 	name.trim();
 	if (!name.length() || !design_record_name_valid(name.c_str())) {
 		char msg[48];
-		snprintf(msg, sizeof msg, "name must be 1-%d printable characters",
+		snprintf(msg, sizeof msg,
+			 "name must be 1-%d printable characters",
 			 DESIGN_RECORD_NAME_MAX);
 		send_design_error(400, msg);
 		return;
@@ -625,19 +649,22 @@ static void handle_designs_rename()
 	const String name = server.arg("name");
 	if (!name.length() || !design_record_name_valid(name.c_str())) {
 		char msg[48];
-		snprintf(msg, sizeof msg, "name must be 1-%d printable characters",
+		snprintf(msg, sizeof msg,
+			 "name must be 1-%d printable characters",
 			 DESIGN_RECORD_NAME_MAX);
 		send_design_error(400, msg);
 		return;
 	}
 
 	if (slot == DESIGN_STORE_ACTIVE_SLOT) {
-		send_design_error(409, "the Stored design keeps its fixed name");
+		send_design_error(409,
+				  "the Stored design keeps its fixed name");
 		return;
 	}
 
 	if (!design_store_rename((uint8_t)slot, name.c_str())) {
-		send_design_error(409, "rename failed: slot empty or storage full");
+		send_design_error(409,
+				  "rename failed: slot empty or storage full");
 		return;
 	}
 
@@ -654,7 +681,8 @@ static void handle_designs_delete()
 	}
 
 	if (design_source_slot(service_settings_design_source()) == slot) {
-		send_design_error(409, "this design is running; switch away first");
+		send_design_error(409,
+				  "this design is running; switch away first");
 		return;
 	}
 
@@ -671,7 +699,8 @@ static void handle_designs_delete()
 static void handle_designs_download()
 {
 	int slot = DESIGN_STORE_ACTIVE_SLOT;
-	if (server.hasArg("slot") && !read_slot_arg(&slot, DESIGN_STORE_ACTIVE_SLOT)) {
+	if (server.hasArg("slot") &&
+	    !read_slot_arg(&slot, DESIGN_STORE_ACTIVE_SLOT)) {
 		send_design_error(400, "bad slot");
 		return;
 	}
@@ -686,16 +715,19 @@ static void handle_designs_download()
 	String csv;
 	csv.reserve((size_t)count * 8 + 1);
 	for (int i = 0; i < count; i++) {
-		csv += String(blocks[i].box) + "," + String(blocks[i].picks) + "\n";
+		csv += String(blocks[i].box) + "," + String(blocks[i].picks) +
+		       "\n";
 	}
 
 	char safe[DESIGN_RECORD_NAME_MAX + 8];
 	const String name = design_slot_name(slot);
 	size_t used = 0;
-	for (size_t i = 0; i < name.length() && used < DESIGN_RECORD_NAME_MAX; i++) {
+	for (size_t i = 0; i < name.length() && used < DESIGN_RECORD_NAME_MAX;
+	     i++) {
 		const char c = name.charAt(i);
-		const bool keep = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-				  (c >= '0' && c <= '9') || c == '-' || c == '_';
+		const bool keep =
+		    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+		    (c >= '0' && c <= '9') || c == '-' || c == '_';
 		safe[used++] = keep ? c : '_';
 	}
 	safe[used] = '\0';
@@ -724,8 +756,8 @@ static void handle_design_source()
 		const long value = strtol(wanted.c_str(), &end, 10);
 		if (end == wanted.c_str() || *end != '\0' || value < 0 ||
 		    value > DESIGN_SOURCE_MAX) {
-			send_design_error(400,
-					  "source must be user, factory or a design id");
+			send_design_error(
+			    400, "source must be user, factory or a design id");
 			return;
 		}
 		source = (uint8_t)value;
@@ -748,8 +780,8 @@ static void handle_design_source()
 		send_design_error(400, "bad source");
 		return;
 	default:
-		send_design_error(409,
-				  "machine still moving (wait 2 s after it stops) or a save is already queued");
+		send_design_error(409, "machine still moving (wait 2 s after "
+				       "it stops) or a save is already queued");
 		return;
 	}
 }
@@ -821,8 +853,8 @@ static void handle_design_post()
 		send_design_limit_error();
 		return;
 	default:
-		send_design_error(409,
-				  "machine still moving (wait 2 s after it stops) or a save is already queued");
+		send_design_error(409, "machine still moving (wait 2 s after "
+				       "it stops) or a save is already queued");
 		return;
 	}
 }
@@ -852,14 +884,15 @@ static const struct {
 	const char *name;
 	uint8_t code;
 } command_names[] = {
-    {"jog_fwd", PANEL_CMD_JOG_FWD},	   {"jog_back", PANEL_CMD_JOG_BACK},
-    {"block_next", PANEL_CMD_BLOCK_NEXT},  {"block_prev", PANEL_CMD_BLOCK_PREV},
-    {"pick_first", PANEL_CMD_PICK_FIRST},  {"pick_at", PANEL_CMD_PICK_AT},
+    {"jog_fwd", PANEL_CMD_JOG_FWD},	  {"jog_back", PANEL_CMD_JOG_BACK},
+    {"block_next", PANEL_CMD_BLOCK_NEXT}, {"block_prev", PANEL_CMD_BLOCK_PREV},
+    {"pick_first", PANEL_CMD_PICK_FIRST}, {"pick_at", PANEL_CMD_PICK_AT},
 };
 
 static uint8_t command_code(const String &name)
 {
-	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0]; i++) {
+	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0];
+	     i++) {
 		if (name == command_names[i].name)
 			return command_names[i].code;
 	}
@@ -868,7 +901,8 @@ static uint8_t command_code(const String &name)
 
 static const char *command_label(uint8_t code)
 {
-	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0]; i++) {
+	for (size_t i = 0; i < sizeof command_names / sizeof command_names[0];
+	     i++) {
 		if (code == command_names[i].code)
 			return command_names[i].name;
 	}
@@ -893,8 +927,9 @@ static void handle_command()
 		return;
 	}
 	if (machine_state != ST_RUN) {
-		server.send(409, "application/json",
-			    "{\"error\":\"panel is not on the running screen\"}");
+		server.send(
+		    409, "application/json",
+		    "{\"error\":\"panel is not on the running screen\"}");
 		return;
 	}
 	if (total_picks <= 0) {
@@ -902,7 +937,7 @@ static void handle_command()
 			    "{\"error\":\"no design loaded\"}");
 		return;
 	}
-	uint16_t pick = 0;
+	uint32_t pick = 0;
 	if (code == PANEL_CMD_PICK_AT) {
 		const long wanted = server.arg("pick").toInt();
 		if (wanted < 1 || wanted > total_picks) {
@@ -911,7 +946,7 @@ static void handle_command()
 					String(total_picks) + "\"}");
 			return;
 		}
-		pick = (uint16_t)wanted;
+		pick = (uint32_t)wanted;
 	}
 	if (!panel_command_post(code, pick)) {
 		server.send(429, "application/json",
@@ -936,8 +971,9 @@ static void handle_command_status()
 	} else {
 		json += "null";
 	}
-	json += ",\"age_ms\":" +
-		String(label != NULL ? (uint32_t)(millis() - lastCommandMs) : 0);
+	json +=
+	    ",\"age_ms\":" +
+	    String(label != NULL ? (uint32_t)(millis() - lastCommandMs) : 0);
 	json += ",\"state\":\"";
 	json += machine_state == ST_RUN ? "run" : "jam";
 	json += "\"}";
@@ -982,14 +1018,16 @@ static void ota_fail(const String &why)
 
 static bool ota_header_ok(const uint8_t *buf, size_t len)
 {
-	if (len < sizeof(esp_image_header_t) || buf[0] != ESP_IMAGE_HEADER_MAGIC) {
+	if (len < sizeof(esp_image_header_t) ||
+	    buf[0] != ESP_IMAGE_HEADER_MAGIC) {
 		ota_fail("not an ESP32 firmware file");
 		return false;
 	}
 	const esp_image_header_t *h = (const esp_image_header_t *)buf;
 	if (h->chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID) {
 		ota_fail("wrong board image (chip id " + String(h->chip_id) +
-			 ", this device needs " + String(CONFIG_IDF_FIRMWARE_CHIP_ID) + ")");
+			 ", this device needs " +
+			 String(CONFIG_IDF_FIRMWARE_CHIP_ID) + ")");
 		return false;
 	}
 	return true;
@@ -1035,7 +1073,7 @@ static void handle_upload_chunk()
 			otaDone = true;
 			otaStarted = false;
 			platform_log("[OTA] %u bytes written and verified\n",
-				      (unsigned)up.totalSize);
+				     (unsigned)up.totalSize);
 		} else {
 			ota_fail(Update.errorString());
 		}
@@ -1068,7 +1106,8 @@ static void handle_upload_done()
 		ESP.restart();
 	} else {
 		server.send(500, "text/plain",
-			    otaError.length() ? otaError : String("no firmware received"));
+			    otaError.length() ? otaError
+					      : String("no firmware received"));
 	}
 }
 
@@ -1089,7 +1128,8 @@ static void handle_panel_logs()
 
 	uint32_t since = first;
 	if (server.hasArg("since"))
-		since = (uint32_t)strtoul(server.arg("since").c_str(), nullptr, 10);
+		since =
+		    (uint32_t)strtoul(server.arg("since").c_str(), nullptr, 10);
 	if (first != 0 && since < first)
 		since = first;
 
@@ -1110,8 +1150,10 @@ static void handle_panel_logs()
 	if (have_flash) {
 		for (;;) {
 			uint32_t next = since;
-			const size_t n = flash_log_read(since, buf, chunk, &next);
-			if (n == 0 || next == since || !server.client().connected())
+			const size_t n =
+			    flash_log_read(since, buf, chunk, &next);
+			if (n == 0 || next == since ||
+			    !server.client().connected())
 				break;
 			server.sendContent(buf, n);
 			since = next;
@@ -1176,7 +1218,7 @@ static void handle_logs_download()
 static void portal_task(void *)
 {
 	platform_log("[WiFi] heap free: %u, psram free: %u (task start)\n",
-		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+		     (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	refresh_firmware_info();
 	Preferences p;
 	p.begin("wifi", true);
@@ -1199,9 +1241,10 @@ static void portal_task(void *)
 	WiFi.setTxPower(WIFI_POWER_8_5dBm);
 	ap_start();
 	platform_log("[WiFi] heap free: %u, psram free: %u (after AP start)\n",
-		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+		     (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 	if (savedSsid.length()) {
-		platform_log("[WiFi] connecting to %s (DHCP)...\n", savedSsid.c_str());
+		platform_log("[WiFi] connecting to %s (DHCP)...\n",
+			     savedSsid.c_str());
 		WiFi.begin(savedSsid.c_str(), savedPass.c_str());
 		uint32_t t0 = millis();
 		while (WiFi.status() != WL_CONNECTED &&
@@ -1209,7 +1252,7 @@ static void portal_task(void *)
 			vTaskDelay(pdMS_TO_TICKS(100));
 		if (WiFi.status() != WL_CONNECTED) {
 			platform_log("[WiFi] could not join %s (reason %u)\n",
-				      savedSsid.c_str(), lastDisconnectReason);
+				     savedSsid.c_str(), lastDisconnectReason);
 			captive_start();
 		}
 	} else {
@@ -1217,17 +1260,19 @@ static void portal_task(void *)
 		captive_start();
 	}
 	platform_log("[WiFi] heap free: %u, psram free: %u (after captive)\n",
-		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+		     (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
-	// mDNS disabled: the ESP-IDF mDNS task busy-loops on CPU0 (priority 1) and
-	// starves the idle task, tripping the 5s task watchdog. Use the AP IP instead.
+	// mDNS disabled: the ESP-IDF mDNS task busy-loops on CPU0 (priority 1)
+	// and starves the idle task, tripping the 5s task watchdog. Use the AP
+	// IP instead.
 	platform_log("[WiFi] heap free: %u, psram free: %u (after MDNS)\n",
-		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+		     (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	/* send_P streams the page from flash. send(..., PORTAL_HTML) would copy
 	 * the whole 40 KB into one heap String, which this board cannot always
 	 * allocate, and the client then gets an empty page. */
-	server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", PORTAL_HTML); });
+	server.on("/", HTTP_GET,
+		  []() { server.send_P(200, "text/html", PORTAL_HTML); });
 	server.on("/scan", HTTP_GET, handle_scan);
 	server.on("/save", HTTP_POST, handle_save);
 	server.on("/wifi/reset", HTTP_POST, handle_wifi_reset);
@@ -1248,13 +1293,15 @@ static void portal_task(void *)
 	server.on("/command", HTTP_GET, handle_command_status);
 	server.on("/logs", HTTP_GET, handle_panel_logs);
 	server.on("/logs/download", HTTP_GET, handle_logs_download);
-	server.on("/update", HTTP_POST, handle_upload_done, handle_upload_chunk);
+	server.on("/update", HTTP_POST, handle_upload_done,
+		  handle_upload_chunk);
 	server.onNotFound(handle_not_found);
 	yield();
 	vTaskDelay(pdMS_TO_TICKS(500));
 	server.begin();
-	platform_log("[WiFi] heap free: %u, psram free: %u (after server.begin)\n",
-		      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+	platform_log(
+	    "[WiFi] heap free: %u, psram free: %u (after server.begin)\n",
+	    (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
 
 	bool wasConnected = false, confirmed = false;
 	uint32_t lastRetry = millis(), lastCheck = 0;
@@ -1269,40 +1316,54 @@ static void portal_task(void *)
 			lastCheck = now;
 			bool connected = WiFi.status() == WL_CONNECTED;
 			if (connected && !wasConnected) {
-				char build[sizeof(((wifi_portal_firmware_t *)0)->build)];
+				char build[sizeof(
+				    ((wifi_portal_firmware_t *)0)->build)];
 				running_firmware_build(build, sizeof build);
-				platform_log("[WiFi] connected to %s, IP %s, http://%s.local\n",
-					      WiFi.SSID().c_str(),
-					      WiFi.localIP().toString().c_str(), WP_HOSTNAME);
-				platform_log("[WiFi] firmware build %s, slot %s, signal %d dBm\n",
-					      build, esp_ota_get_running_partition()->label,
-					      WiFi.RSSI());
+				platform_log("[WiFi] connected to %s, IP %s, "
+					     "http://%s.local\n",
+					     WiFi.SSID().c_str(),
+					     WiFi.localIP().toString().c_str(),
+					     WP_HOSTNAME);
+				platform_log(
+				    "[WiFi] firmware build %s, slot %s, signal "
+				    "%d dBm\n",
+				    build,
+				    esp_ota_get_running_partition()->label,
+				    WiFi.RSSI());
 #if DROPBOX_WIFI_AP_STAYS_ON
-				platform_log_line("[WiFi] AP stays on, setup redirect off");
+				platform_log_line(
+				    "[WiFi] AP stays on, setup redirect off");
 #else
 				ap_stop();
 				platform_log_line(
-				    "[WiFi] AP off while connected, setup redirect off");
+				    "[WiFi] AP off while connected, setup "
+				    "redirect off");
 #endif
 				captive_stop();
 			} else if (!connected && wasConnected) {
-				platform_log_line("[WiFi] connection lost, reconnecting...");
+				platform_log_line(
+				    "[WiFi] connection lost, reconnecting...");
 				ap_start();
 				captive_start();
 			}
 			if (!connected) {
-				if (savedSsid.length() && now - lastRetry >= WP_RETRY_MS) {
+				if (savedSsid.length() &&
+				    now - lastRetry >= WP_RETRY_MS) {
 					lastRetry = now;
-					platform_log("[WiFi] retry %s (last reason %u)\n",
-						      savedSsid.c_str(), lastDisconnectReason);
+					platform_log("[WiFi] retry %s (last "
+						     "reason %u)\n",
+						     savedSsid.c_str(),
+						     lastDisconnectReason);
 					WiFi.disconnect();
-					WiFi.begin(savedSsid.c_str(), savedPass.c_str());
+					WiFi.begin(savedSsid.c_str(),
+						   savedPass.c_str());
 				}
 			}
 			wasConnected = connected;
 			wifiPortalRssi = connected ? WiFi.RSSI() : 0;
-			wifiState = connected ? WIFI_STATE_CONNECTED :
-					    apOn ? WIFI_STATE_SETUP_AP : WIFI_STATE_OFF;
+			wifiState = connected ? WIFI_STATE_CONNECTED
+				    : apOn    ? WIFI_STATE_SETUP_AP
+					      : WIFI_STATE_OFF;
 
 			if (!confirmed && now >= WP_CONFIRM_MS) {
 				confirm_firmware();
@@ -1332,8 +1393,7 @@ void wifi_portal_firmware_snapshot(wifi_portal_firmware_t *out)
 
 bool ota_upload_active(void)
 {
-	return otaUploading &&
-	       (uint32_t)(millis() - otaLastChunkMs) < 10000;
+	return otaUploading && (uint32_t)(millis() - otaLastChunkMs) < 10000;
 }
 
 bool wifi_portal_start(void)
@@ -1341,8 +1401,8 @@ bool wifi_portal_start(void)
 	static bool started = false;
 	if (started)
 		return true;
-	BaseType_t r = xTaskCreatePinnedToCore(portal_task, "wifi_portal",
-				       WP_TASK_STACK, nullptr, 1, nullptr, 0);
+	BaseType_t r = xTaskCreatePinnedToCore(
+	    portal_task, "wifi_portal", WP_TASK_STACK, nullptr, 1, nullptr, 0);
 	if (r != pdPASS)
 		return false;
 	started = true;
