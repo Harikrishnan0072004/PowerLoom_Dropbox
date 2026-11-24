@@ -76,8 +76,8 @@ void lcd_show_design_loaded(int blocks, int picks);
 /** Draw the confirmation shown after program mode is cancelled. */
 void lcd_show_design_cancelled(void);
 /** Draw one two-block page of the active design; a NULL block is blank. */
-void lcd_show_design_page(const PatternBlock *block1, int number1,
-			  const PatternBlock *block2, int number2);
+void lcd_show_design_page(const PackedBlock *block1, int number1,
+			  const PackedBlock *block2, int number2);
 /** Draw the design error screen with a detail line. */
 void lcd_show_design_error(const char *detail);
 /** Draw one OTA or setup-portal screen. */
@@ -134,8 +134,8 @@ inline void lcd_show_design_loaded(int, int) {}
 /** Ignore the cancel confirmation when LCD support is disabled. */
 inline void lcd_show_design_cancelled(void) {}
 /** Ignore design paging when LCD support is disabled. */
-inline void lcd_show_design_page(const PatternBlock *, int,
-				 const PatternBlock *, int) {}
+inline void lcd_show_design_page(const PackedBlock *, int,
+				 const PackedBlock *, int) {}
 /** Ignore design errors when LCD support is disabled. */
 inline void lcd_show_design_error(const char *) {}
 /** Ignore OTA screens when LCD support is disabled. */

@@ -54,14 +54,14 @@ bool design_store_space(DesignStoreSpace *out);
 uint32_t design_store_entries_for(size_t bytes);
 
 /** Write the active design (machine loop only). */
-bool design_store_save(uint8_t slot, const char *name, const PatternBlock *blocks,
-		       int count);
+bool design_store_save(uint8_t slot, const char *name,
+		       const PackedBlock *blocks, int count);
 /** Write any slot from the web (portal task only). */
 bool design_store_add(uint8_t slot, const char *name, const PatternBlock *blocks,
 		      int count);
 /** Read and validate one design (machine loop only). `name` may be NULL. */
 bool design_store_load(uint8_t slot, char *name, size_t name_cap,
-		       PatternBlock *blocks, int max_blocks, int *count);
+		       PackedBlock *blocks, int max_blocks, int *count);
 /** Same read for the web handlers (portal task only). */
 bool design_store_read(uint8_t slot, PatternBlock *blocks, int max_blocks,
 		       int *count);

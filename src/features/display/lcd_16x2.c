@@ -179,18 +179,29 @@ void lcd_show_status(int pattern_index, bool running)
 
 	char line[LCD_COLS + 1];
 	char left[16];
+	uint8_t box;
+	uint16_t set_pos;
+	uint16_t set_len;
+	if (!design_pick_info(pattern_index, &box, &set_pos, &set_len)) {
+		lcd_clear();
+		lcd_print_line(0, "INVALID PICK");
+		return;
+	}
 
 	snprintf(left, sizeof(left), "B:%d(%d/%d)",
-		 shuttle_pattern[pattern_index],
-		 shuttle_set_pos[pattern_index],
-		 shuttle_set_len[pattern_index]);
+		 box, set_pos, set_len);
 	compose_row(line, left, running ? "R" : "S");
 	lcd_print_line(0, line);
 
-	const int remaining_in_block =
-	    shuttle_set_len[pattern_index] - shuttle_set_pos[pattern_index];
+	const int remaining_in_block = set_len - set_pos;
 	const int next_index =
 	    wrap_pick(pattern_index + remaining_in_block + 1);
+	uint8_t next_box;
+	if (!design_pick_info(next_index, &next_box, NULL, NULL)) {
+		lcd_clear();
+		lcd_print_line(0, "INVALID PICK");
+		return;
+	}
 
 	/* Counters print without padding; the next block's box number is
 	 * pinned to the last column. */
@@ -201,7 +212,7 @@ void lcd_show_status(int pattern_index, bool running)
 		used = LCD_COLS - 1;
 	for (int i = used; i < LCD_COLS - 1; i++)
 		line[i] = ' ';
-	line[LCD_COLS - 1] = (char)('0' + shuttle_pattern[next_index]);
+	line[LCD_COLS - 1] = (char)('0' + next_box);
 	line[LCD_COLS] = '\0';
 	lcd_print_line(1, line);
 }
@@ -281,14 +292,15 @@ void lcd_show_design_cancelled(void)
 	lcd_print_line(1, "Previous design kept");
 }
 
-void lcd_show_design_page(const PatternBlock *block1, int number1,
-			  const PatternBlock *block2, int number2)
+void lcd_show_design_page(const PackedBlock *block1, int number1,
+			  const PackedBlock *block2, int number2)
 {
 	char line[LCD_COLS + 1];
 
 	if (block1 != NULL) {
 		snprintf(line, sizeof(line), "S%d BOX%d X %3d", number1,
-			 block1->box, (int)block1->picks);
+			 packed_block_box(block1),
+			 (int)packed_block_picks(block1));
 		lcd_print_line(0, line);
 	} else {
 		lcd_print_line(0, "");
@@ -296,7 +308,8 @@ void lcd_show_design_page(const PatternBlock *block1, int number1,
 
 	if (block2 != NULL) {
 		snprintf(line, sizeof(line), "S%d BOX%d X %3d", number2,
-			 block2->box, (int)block2->picks);
+			 packed_block_box(block2),
+			 (int)packed_block_picks(block2));
 		lcd_print_line(1, line);
 	} else {
 		lcd_print_line(1, "");

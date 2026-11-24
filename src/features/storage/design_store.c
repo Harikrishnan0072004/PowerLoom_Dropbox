@@ -9,7 +9,8 @@
 
 uint32_t design_store_entries_for(size_t bytes)
 {
-	return 1u + (uint32_t)((bytes + NVS_ENTRY_BYTES - 1u) / NVS_ENTRY_BYTES);
+	return 1u +
+	       (uint32_t)((bytes + NVS_ENTRY_BYTES - 1u) / NVS_ENTRY_BYTES);
 }
 
 #if DROPBOX_DESIGN_STORE_NVS
@@ -17,13 +18,56 @@ uint32_t design_store_entries_for(size_t bytes)
 #include <nvs.h>
 
 #define DESIGN_STORE_NS "dbx"
-#define STORE_BUF_BYTES                                                    \
-	(2 * MAX_BLOCKS + DESIGN_RECORD_FIXED + DESIGN_RECORD_NAME_MAX)
+#define STORE_BUF_BYTES DESIGN_RECORD_BYTES
 
 /* machine-loop record buffer (save/load) */
 static uint8_t loop_buf[STORE_BUF_BYTES];
 /* portal-task record buffer (add/info/rename) */
 static uint8_t portal_buf[STORE_BUF_BYTES];
+
+static uint16_t record_word(const uint8_t *buf, size_t offset)
+{
+	return (uint16_t)(buf[offset] | ((uint16_t)buf[offset + 1] << 8));
+}
+
+static void log_bitfield_samples(const char *operation, const uint8_t *buf,
+				 int count)
+{
+	const uint16_t header = record_word(buf, 16);
+	platform_log(
+	    "[DESIGN] bitfield %s: header=0x%04X bytes=%02X %02X "
+	    "version=%u count=%u\n",
+	    operation, (unsigned)header, (unsigned)buf[16], (unsigned)buf[17],
+	    (unsigned)(header >> 9), (unsigned)(header & 0x01FFu));
+
+	const int samples = count < 3 ? count : 3;
+	for (int i = 0; i < samples; i++) {
+		const size_t offset = 20u + (size_t)i * 2u;
+		const uint16_t raw = record_word(buf, offset);
+		platform_log(
+		    "[DESIGN] bitfield %s block[%d]: raw=0x%04X bytes=%02X %02X "
+		    "box=%u box_m1=%u picks=%u picks_m1=%u\n",
+		    operation, i, (unsigned)raw, (unsigned)buf[offset],
+		    (unsigned)buf[offset + 1],
+		    (unsigned)((raw & 0x0003u) + 1u),
+		    (unsigned)(raw & 0x0003u),
+		    (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
+	}
+
+	if (count > samples) {
+		const int i = count - 1;
+		const size_t offset = 20u + (size_t)i * 2u;
+		const uint16_t raw = record_word(buf, offset);
+		platform_log(
+		    "[DESIGN] bitfield %s block[%d]: raw=0x%04X bytes=%02X %02X "
+		    "box=%u box_m1=%u picks=%u picks_m1=%u\n",
+		    operation, i, (unsigned)raw, (unsigned)buf[offset],
+		    (unsigned)buf[offset + 1],
+		    (unsigned)((raw & 0x0003u) + 1u),
+		    (unsigned)(raw & 0x0003u),
+		    (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
+	}
+}
 
 static bool store_open(uint8_t slot, nvs_open_mode_t mode, nvs_handle_t *handle,
 		       char *key)
@@ -34,9 +78,8 @@ static bool store_open(uint8_t slot, nvs_open_mode_t mode, nvs_handle_t *handle,
 	return nvs_open(DESIGN_STORE_NS, mode, handle) == ESP_OK;
 }
 
-static bool store_read(uint8_t slot, uint8_t *buf, size_t cap, char *name,
-		       size_t name_cap, PatternBlock *blocks, int max_blocks,
-		       int *count)
+static bool store_read_blob(uint8_t slot, uint8_t *buf, size_t cap,
+			    size_t *len_out)
 {
 	nvs_handle_t handle;
 	char key[4];
@@ -53,27 +96,52 @@ static bool store_read(uint8_t slot, uint8_t *buf, size_t cap, char *name,
 	if (err != ESP_OK)
 		return false;
 
-	return design_record_unpack(buf, len, name, name_cap, blocks, max_blocks,
-				    count);
+	*len_out = len;
+	return true;
 }
 
-static bool store_write(uint8_t slot, const char *name,
-			const PatternBlock *blocks, int count, uint8_t *buf,
-			size_t cap)
+static bool store_read(uint8_t slot, uint8_t *buf, size_t cap, char *name,
+		       size_t name_cap, PatternBlock *blocks, int max_blocks,
+		       int *count)
 {
-	const size_t len = design_record_pack(buf, cap, name, blocks, count);
-	if (len == 0)
+	size_t len = 0;
+	if (!store_read_blob(slot, buf, cap, &len))
+		return false;
+	if (!design_record_unpack(buf, len, name, name_cap, blocks, max_blocks,
+				  count))
 		return false;
 
+	log_bitfield_samples("read", buf, *count);
+	return true;
+}
+
+static bool store_read_packed(uint8_t slot, uint8_t *buf, size_t cap,
+			      char *name, size_t name_cap, PackedBlock *blocks,
+			      int max_blocks, int *count)
+{
+	size_t len = 0;
+	if (!store_read_blob(slot, buf, cap, &len))
+		return false;
+	if (!design_record_unpack_packed(buf, len, name, name_cap, blocks,
+					 max_blocks, count))
+		return false;
+
+	log_bitfield_samples("read", buf, *count);
+	return true;
+}
+
+static bool store_commit_blob(uint8_t slot, uint8_t *buf, size_t len,
+			      int count)
+{
 	const uint32_t needed = design_store_entries_for(len);
 	DesignStoreSpace space;
-	/* An overwrite is checked as if it needed the full record, because the old
-	 * entries are only freed after the new blob is written. */
+	/* An overwrite is checked as if it needed the full record, because the
+	 * old entries are only freed after the new blob is written. */
 	if (design_store_space(&space) &&
 	    space.available_entries < needed + DESIGN_STORE_RESERVE_ENTRIES) {
-		platform_log("[DESIGN] NVS full: need %u entries, %u available\n",
-			     (unsigned)needed,
-			     (unsigned)space.available_entries);
+		platform_log(
+		    "[DESIGN] NVS full: need %u entries, %u available\n",
+		    (unsigned)needed, (unsigned)space.available_entries);
 		return false;
 	}
 
@@ -86,7 +154,28 @@ static bool store_write(uint8_t slot, const char *name,
 	if (err == ESP_OK)
 		err = nvs_commit(handle);
 	nvs_close(handle);
-	return err == ESP_OK;
+	if (err != ESP_OK)
+		return false;
+
+	log_bitfield_samples("write", buf, count);
+	return true;
+}
+
+static bool store_write(uint8_t slot, const char *name,
+			const PatternBlock *blocks, int count, uint8_t *buf,
+			size_t cap)
+{
+	const size_t len = design_record_pack(buf, cap, name, blocks, count);
+	return len != 0 && store_commit_blob(slot, buf, len, count);
+}
+
+static bool store_write_packed(uint8_t slot, const char *name,
+			       const PackedBlock *blocks, int count,
+			       uint8_t *buf, size_t cap)
+{
+	const size_t len =
+	    design_record_pack_packed(buf, cap, name, blocks, count);
+	return len != 0 && store_commit_blob(slot, buf, len, count);
 }
 
 bool design_store_available(void)
@@ -114,24 +203,25 @@ bool design_store_space(DesignStoreSpace *out)
 	return true;
 }
 
-bool design_store_save(uint8_t slot, const char *name, const PatternBlock *blocks,
-		       int count)
+bool design_store_save(uint8_t slot, const char *name,
+		       const PackedBlock *blocks, int count)
 {
-	return store_write(slot, name, blocks, count, loop_buf, sizeof loop_buf);
+	return store_write_packed(slot, name, blocks, count, loop_buf,
+				  sizeof loop_buf);
 }
 
-bool design_store_add(uint8_t slot, const char *name, const PatternBlock *blocks,
-		      int count)
+bool design_store_add(uint8_t slot, const char *name,
+		      const PatternBlock *blocks, int count)
 {
 	return store_write(slot, name, blocks, count, portal_buf,
 			   sizeof portal_buf);
 }
 
 bool design_store_load(uint8_t slot, char *name, size_t name_cap,
-		       PatternBlock *blocks, int max_blocks, int *count)
+		       PackedBlock *blocks, int max_blocks, int *count)
 {
-	return store_read(slot, loop_buf, sizeof loop_buf, name, name_cap, blocks,
-			  max_blocks, count);
+	return store_read_packed(slot, loop_buf, sizeof loop_buf, name,
+				 name_cap, blocks, max_blocks, count);
 }
 
 bool design_store_read(uint8_t slot, PatternBlock *blocks, int max_blocks,
@@ -176,8 +266,8 @@ bool design_store_rename(uint8_t slot, const char *name)
 
 int design_store_free_slot(void)
 {
-	for (uint8_t slot = DESIGN_STORE_ACTIVE_SLOT + 1; slot < DESIGN_STORE_SLOTS;
-	     slot++) {
+	for (uint8_t slot = DESIGN_STORE_ACTIVE_SLOT + 1;
+	     slot < DESIGN_STORE_SLOTS; slot++) {
 		if (!design_store_exists(slot))
 			return (int)slot;
 	}
@@ -233,8 +323,8 @@ bool design_store_space(DesignStoreSpace *out)
 	return false;
 }
 
-bool design_store_save(uint8_t slot, const char *name, const PatternBlock *blocks,
-		       int count)
+bool design_store_save(uint8_t slot, const char *name,
+		       const PackedBlock *blocks, int count)
 {
 	(void)slot;
 	(void)name;
@@ -243,8 +333,8 @@ bool design_store_save(uint8_t slot, const char *name, const PatternBlock *block
 	return false;
 }
 
-bool design_store_add(uint8_t slot, const char *name, const PatternBlock *blocks,
-		      int count)
+bool design_store_add(uint8_t slot, const char *name,
+		      const PatternBlock *blocks, int count)
 {
 	(void)slot;
 	(void)name;
@@ -254,7 +344,7 @@ bool design_store_add(uint8_t slot, const char *name, const PatternBlock *blocks
 }
 
 bool design_store_load(uint8_t slot, char *name, size_t name_cap,
-		       PatternBlock *blocks, int max_blocks, int *count)
+		       PackedBlock *blocks, int max_blocks, int *count)
 {
 	(void)slot;
 	(void)name;

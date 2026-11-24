@@ -2,8 +2,6 @@
 
 #include <string.h>
 
-#define DESIGN_RECORD_BLOCK_BYTES 2u
-
 /* CRC-16/CCITT (poly 0x1021, init 0xFFFF), same variant as the RTC record. */
 static uint16_t crc16_ccitt(const uint8_t *data, size_t length)
 {
@@ -19,15 +17,15 @@ static uint16_t crc16_ccitt(const uint8_t *data, size_t length)
 
 size_t design_record_bytes(int count, size_t name_len)
 {
-	if (count < 0 || name_len > DESIGN_RECORD_NAME_MAX)
+	if (count < 1 || count > MAX_BLOCKS ||
+	    name_len > DESIGN_RECORD_NAME_MAX)
 		return 0;
-	return (size_t)count * DESIGN_RECORD_BLOCK_BYTES +
-	       DESIGN_RECORD_FIXED + name_len;
+	return sizeof(PackedDesignRecord);
 }
 
 size_t design_record_max_bytes(void)
 {
-	return design_record_bytes(MAX_BLOCKS, DESIGN_RECORD_NAME_MAX);
+	return sizeof(PackedDesignRecord);
 }
 
 bool design_record_name_valid(const char *name)
@@ -67,83 +65,152 @@ size_t design_record_pack(uint8_t *out, size_t max, const char *name,
 			return 0;
 	}
 
-	const size_t need = design_record_bytes(count, name_len);
-	if (need == 0 || need > max)
+	if (max < sizeof(PackedDesignRecord))
 		return 0;
 
-	size_t pos = 0;
-	const uint16_t header =
-		(uint16_t)((DESIGN_RECORD_VERSION << 9) | count);
-	out[pos++] = (uint8_t)(header & 0xFF);
-	out[pos++] = (uint8_t)(header >> 8);
-	out[pos++] = (uint8_t)name_len;
-	for (size_t i = 0; i < name_len; i++)
-		out[pos++] = (uint8_t)name[i];
+	PackedDesignRecord record;
+	memset(&record, 0, sizeof record);
+	record.header.version = DESIGN_RECORD_VERSION;
+	record.header.count = (uint16_t)count;
+	if (name_len)
+		memcpy(record.name, name, name_len);
 	for (int i = 0; i < count; i++) {
-		const uint16_t packed =
-		    (uint16_t)(((blocks[i].picks - 1u) << 2) |
-			       (blocks[i].box - 1u));
-		out[pos++] = (uint8_t)(packed & 0xFF);
-		out[pos++] = (uint8_t)(packed >> 8);
+		record.blocks[i].box_m1 = (uint16_t)(blocks[i].box - 1u);
+		record.blocks[i].picks_m1 =
+		    (uint16_t)(blocks[i].picks - 1u);
 	}
-	const uint16_t crc = crc16_ccitt(out, pos);
-	out[pos++] = (uint8_t)(crc & 0xFF);
-	out[pos++] = (uint8_t)((crc >> 8) & 0xFF);
-	return pos;
+	record.crc = crc16_ccitt((const uint8_t *)&record,
+				 offsetof(PackedDesignRecord, crc));
+	memcpy(out, &record, sizeof record);
+	return sizeof record;
+}
+
+size_t design_record_pack_packed(uint8_t *out, size_t max, const char *name,
+				 const PackedBlock *blocks, int count)
+{
+	if (!out || !blocks || count < 1 || count > MAX_BLOCKS)
+		return 0;
+
+	const size_t name_len = name ? strlen(name) : 0;
+	if (name_len > DESIGN_RECORD_NAME_MAX ||
+	    (name_len && !design_record_name_valid(name)))
+		return 0;
+
+	int total = 0;
+	for (int i = 0; i < count; i++) {
+		const uint16_t picks = packed_block_picks(&blocks[i]);
+		if (picks > MAX_PICKS_PER_BLOCK)
+			return 0;
+		total += picks;
+		if (total > MAX_PICKS_TOTAL)
+			return 0;
+	}
+
+	if (max < sizeof(PackedDesignRecord))
+		return 0;
+
+	PackedDesignRecord record;
+	memset(&record, 0, sizeof record);
+	record.header.version = DESIGN_RECORD_VERSION;
+	record.header.count = (uint16_t)count;
+	if (name_len)
+		memcpy(record.name, name, name_len);
+	for (int i = 0; i < count; i++)
+		record.blocks[i] = blocks[i];
+	record.crc = crc16_ccitt((const uint8_t *)&record,
+				 offsetof(PackedDesignRecord, crc));
+	memcpy(out, &record, sizeof record);
+	return sizeof record;
+}
+
+static uint16_t read_le16(const uint8_t *bytes)
+{
+	return (uint16_t)(bytes[0] | ((uint16_t)bytes[1] << 8));
+}
+
+static bool unpack_record(const uint8_t *in, size_t len, char *name,
+			 size_t name_cap, PatternBlock *plain_blocks,
+			 PackedBlock *packed_blocks, int max_blocks, int *count)
+{
+	if (!in || (!plain_blocks && !packed_blocks) || !count ||
+	    len != sizeof(PackedDesignRecord))
+		return false;
+
+	PackedRecordHeader header;
+	memcpy(&header, in + offsetof(PackedDesignRecord, header),
+	       sizeof header);
+	const int stored_count = (int)header.count;
+	if (header.version != DESIGN_RECORD_VERSION || stored_count < 1 ||
+	    stored_count > MAX_BLOCKS || stored_count > max_blocks ||
+	    read_le16(in + offsetof(PackedDesignRecord, reserved1)) != 0 ||
+	    read_le16(in + offsetof(PackedDesignRecord, reserved2)) != 0 ||
+	    read_le16(in + offsetof(PackedDesignRecord, crc)) !=
+		crc16_ccitt(in, offsetof(PackedDesignRecord, crc)))
+		return false;
+
+	size_t name_len = 0;
+	while (name_len < DESIGN_RECORD_NAME_MAX &&
+	       in[name_len] != 0) {
+		if (in[name_len] < 0x20 || in[name_len] > 0x7E)
+			return false;
+		name_len++;
+	}
+
+	for (size_t i = name_len; i < DESIGN_RECORD_NAME_MAX; i++) {
+		if (in[i] != 0)
+			return false;
+	}
+
+	int total = 0;
+	for (int i = 0; i < stored_count; i++) {
+		PackedBlock block;
+		memcpy(&block, in + offsetof(PackedDesignRecord, blocks) +
+				       (size_t)i * sizeof block,
+		       sizeof block);
+		const uint16_t picks = packed_block_picks(&block);
+		if (picks > MAX_PICKS_PER_BLOCK)
+			return false;
+		total += picks;
+		if (total > MAX_PICKS_TOTAL)
+			return false;
+		if (packed_blocks)
+			packed_blocks[i] = block;
+		else
+			pattern_block_from_packed(&plain_blocks[i], &block);
+	}
+
+	for (int i = stored_count; i < MAX_BLOCKS; i++) {
+		PackedBlock block;
+		memcpy(&block, in + offsetof(PackedDesignRecord, blocks) +
+				       (size_t)i * sizeof block,
+		       sizeof block);
+		if (block.box_m1 != 0 || block.picks_m1 != 0)
+			return false;
+	}
+
+	if (name && name_cap) {
+		const size_t copy = name_len < name_cap - 1 ? name_len : name_cap - 1;
+		for (size_t i = 0; i < copy; i++)
+			name[i] = (char)in[i];
+		name[copy] = '\0';
+	}
+
+	*count = stored_count;
+	return true;
 }
 
 bool design_record_unpack(const uint8_t *in, size_t len, char *name,
 			  size_t name_cap, PatternBlock *blocks, int max_blocks,
 			  int *count)
 {
-	if (!in || !blocks || !count || len < DESIGN_RECORD_FIXED)
-		return false;
-	const uint16_t packed_header =
-	    (uint16_t)(in[0] | ((uint16_t)in[1] << 8));
-	const uint8_t packed_version = (uint8_t)(packed_header >> 9);
-	const int stored_count = packed_header & 0x01FFu;
-	const size_t name_len = in[2];
-	if (packed_version != DESIGN_RECORD_VERSION || stored_count < 1 ||
-	    stored_count > MAX_BLOCKS || stored_count > max_blocks ||
-	    name_len > DESIGN_RECORD_NAME_MAX ||
-	    len != design_record_bytes(stored_count, name_len))
-		return false;
+	return unpack_record(in, len, name, name_cap, blocks, NULL, max_blocks,
+			     count);
+}
 
-	for (size_t i = 0; i < name_len; i++) {
-		if (in[3 + i] < 0x20 || in[3 + i] > 0x7E)
-			return false;
-	}
-
-	const uint16_t stored_crc =
-	    (uint16_t)(in[len - 2] | ((uint16_t)in[len - 1] << 8));
-	if (stored_crc != crc16_ccitt(in, len - 2))
-		return false;
-
-	int total = 0;
-	size_t pos = 3 + name_len;
-	for (int i = 0; i < stored_count; i++) {
-		const uint16_t packed =
-		    (uint16_t)(in[pos] | ((uint16_t)in[pos + 1] << 8));
-		pos += DESIGN_RECORD_BLOCK_BYTES;
-		const uint8_t box = (uint8_t)((packed & 0x03u) + 1u);
-		const uint16_t picks = (uint16_t)((packed >> 2) + 1u);
-		if (box < 1 || box > 4 || picks < 1 ||
-		    picks > MAX_PICKS_PER_BLOCK)
-			return false;
-		total += picks;
-		if (total > MAX_PICKS_TOTAL)
-			return false;
-		blocks[i].box = box;
-		blocks[i].picks = picks;
-	}
-
-	if (name && name_cap) {
-		const size_t copy = name_len < name_cap - 1 ? name_len : name_cap - 1;
-		for (size_t i = 0; i < copy; i++)
-			name[i] = (char)in[3 + i];
-		name[copy] = '\0';
-	}
-
-	*count = stored_count;
-	return true;
+bool design_record_unpack_packed(const uint8_t *in, size_t len, char *name,
+				 size_t name_cap, PackedBlock *blocks,
+				 int max_blocks, int *count)
+{
+	return unpack_record(in, len, name, name_cap, NULL, blocks, max_blocks,
+			     count);
 }

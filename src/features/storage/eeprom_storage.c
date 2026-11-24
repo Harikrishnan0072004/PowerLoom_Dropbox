@@ -132,7 +132,7 @@ bool design_save_flash(void)
 	stored->version = DESIGN_STORAGE_VERSION;
 	stored->count = (uint16_t)spec_count;
 	for (int i = 0; i < spec_count; i++) {
-		stored->blocks[i] = design_spec[i];
+		pattern_block_from_packed(&stored->blocks[i], &design_spec[i]);
 	}
 	stored->checksum = design_storage_checksum(stored);
 
@@ -175,7 +175,7 @@ bool design_load_flash(void)
 
 	spec_count = stored->count;
 	for (int i = 0; i < spec_count; i++) {
-		design_spec[i] = stored->blocks[i];
+		packed_block_from_pattern(&design_spec[i], &stored->blocks[i]);
 	}
 
 	platform_log("[FLASH] Design loaded (%d blocks, %d picks)\n",

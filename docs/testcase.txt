@@ -1,0 +1,30 @@
+harikrishna@HARIKRISHNAN:~/Projects/PowerLoom_Dropbox/dropbox$ bash test/host/run_host_tests.sh
+extracted 6 functions from dropbox.ino, 1 struct(s) from include/dropbox_state.h
+globals verified against dropbox_state.h: 10
+wrote build/host/dropbox_types_generated.h
+wrote build/host/dropbox_sketch_extracted.inc
+
+dropbox.ino pick-math unit tests (MAX_BLOCKS=500, MAX_PICKS_TOTAL=9999)
+PASS PICK-01  wrap_pick: step back from pick 1
+PASS PICK-02  wrap_pick: forward wrap and exact cycles
+PASS PICK-03  wrap_pick: INT_MIN stays in range
+PASS PICK-04  wrap_pick: empty design, no divide by zero
+PASS PICK-05  wrap_pick: corrupted negative total
+PASS PICK-06  design_total_picks: sum and empty
+PASS PICK-07  decompress_pattern: tables for a 7-pick design
+PASS PICK-08  decompress_pattern: empty design rejected
+PASS PICK-09  decompress_pattern: zero-length block skipped
+PASS PICK-10  decompress_pattern: exactly MAX_PICKS_TOTAL
+PASS PICK-11  decompress_pattern: MAX_PICKS_TOTAL + 1 refused
+PASS PICK-12  jog_pick(+1): full state update
+PASS PICK-13  jog_pick(-1): wrap and counter clamp
+PASS PICK-14  jog_pick(+1): wrap from the last pick
+PASS PICK-15  navigators refuse an empty design
+PASS PICK-16  jump_to_pick: clamps, no pick counted
+PASS PICK-17  jump_block(+1): next block start and wrap
+PASS PICK-18  jump_block(-1): previous block start and wrap
+PASS PICK-19  decompress_pattern: all-zero design rejected
+PASS PICK-20  decompress_pattern: exact limit across blocks
+PASS PICK-21  decompress_pattern: cumulative limit exceeded
+
+21 cases, 99 checks, 0 failures -> EXIT 0

@@ -7,10 +7,25 @@
 #include "board_config.h"
 #include "platform_api.h"
 #include "features/keypad/keypad.h"
+#include "features/storage/packed_block.h"
 typedef struct PatternBlock {
 	uint8_t box;
 	uint16_t picks;
 } PatternBlock;
+
+static inline void packed_block_from_pattern(PackedBlock *out,
+					     const PatternBlock *in)
+{
+	packed_block_set_box(out, in->box);
+	packed_block_set_picks(out, in->picks);
+}
+
+static inline void pattern_block_from_packed(PatternBlock *out,
+					     const PackedBlock *in)
+{
+	out->box = packed_block_box(in);
+	out->picks = packed_block_picks(in);
+}
 
 typedef struct DesignStorage {
 	uint32_t magic;
@@ -19,7 +34,7 @@ typedef struct DesignStorage {
 	PatternBlock blocks[MAX_BLOCKS];
 	uint32_t checksum;
 } DesignStorage;
-//to store the runstate in eeprom 
+// to store the runstate in eeprom
 typedef struct RunStateRecord {
 	uint32_t magic;
 	uint32_t seq;
@@ -56,11 +71,10 @@ extern "C" {
 #endif
 
 extern const size_t design_storage_bytes;
-extern PatternBlock design_spec[MAX_BLOCKS];
+extern PackedBlock design_spec[MAX_BLOCKS];
 extern int spec_count;
-extern uint8_t shuttle_pattern[MAX_PICKS_TOTAL];
-extern uint16_t shuttle_set_pos[MAX_PICKS_TOTAL];
-extern uint16_t shuttle_set_len[MAX_PICKS_TOTAL];
+
+extern uint32_t shuttle_block_start[MAX_BLOCKS + 1];
 extern int total_picks;
 extern int current_pick_index;
 extern long picks_woven;
@@ -80,8 +94,11 @@ const char *box_label(int box);
 void design_load_default(void);
 /** Return the total number of picks in the active design. */
 int design_total_picks(void);
-/** Expand design blocks into per-pick arrays used by the run loop. */
+/** Build cumulative pick offsets for the active block design. */
 bool decompress_pattern(void);
+/** Get the box and/or set position/length for a pick index. */
+bool design_pick_info(int index, uint8_t *box, uint16_t *set_pos,
+		      uint16_t *set_len);
 /** Wrap an arbitrary pick index into the active pattern's valid range. */
 int wrap_pick(int i);
 /** Print the active design to the serial console. */
@@ -95,7 +112,8 @@ bool program_design(int start_view);
 /** Show the active design until the operator exits. */
 void design_view(void);
 /** Validate and queue a replacement design for the machine loop to apply. */
-DesignRequestResult design_request_update(const PatternBlock *blocks, int count);
+DesignRequestResult design_request_update(const PatternBlock *blocks,
+					  int count);
 /** Queue a design-source switch (DESIGN_SOURCE_USER/FACTORY). The machine
  *  loop loads that design and resets to pick 1 without a restart. */
 DesignRequestResult design_request_source(uint8_t source);

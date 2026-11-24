@@ -85,7 +85,7 @@ bool program_design(int start_view)
 	uint32_t lastKeyMs = millis();
 
 	int previous_count = spec_count;
-	static PatternBlock previous_spec[MAX_BLOCKS];
+	static PackedBlock previous_spec[MAX_BLOCKS];
 	for (int i = 0; i < previous_count; i++)
 		previous_spec[i] = design_spec[i];
 
@@ -95,8 +95,8 @@ bool program_design(int start_view)
 	if (start_view >= 0 && start_view < spec_count) {
 		/* Edit mode: open on the chosen block, same keys as entry. */
 		view = start_view;
-		edit_box = design_spec[view].box;
-		design_field_set(field, design_spec[view].picks);
+		edit_box = packed_block_box(&design_spec[view]);
+		design_field_set(field, packed_block_picks(&design_spec[view]));
 		box_focus = true;
 		cursor = 0;
 		Serial.println(
@@ -122,9 +122,11 @@ bool program_design(int start_view)
 				char stored[4];
 
 				design_field_set(
-				    stored, design_spec[spec_count - 1].picks);
+				    stored,
+				    packed_block_picks(&design_spec[spec_count - 1]));
 				design_row_fill(&above_row, spec_count,
-						design_spec[spec_count - 1].box,
+						packed_block_box(
+						    &design_spec[spec_count - 1]),
 						stored);
 				design_row_fill(&below_row, spec_count + 1,
 						new_box, field);
@@ -140,10 +142,13 @@ bool program_design(int start_view)
 
 					design_field_set(
 					    stored,
-					    design_spec[view + 1].picks);
+					    packed_block_picks(
+						&design_spec[view + 1]));
 					design_row_fill(
 					    &below_row, view + 2,
-					    design_spec[view + 1].box, stored);
+					    packed_block_box(
+						&design_spec[view + 1]),
+					    stored);
 				} else {
 					design_row_fill(&below_row,
 							spec_count + 1,
@@ -167,7 +172,8 @@ bool program_design(int start_view)
 					    design_field_value(field);
 					const int stored =
 					    view >= 0
-						? design_spec[view].picks
+						? packed_block_picks(
+						      &design_spec[view])
 						: 0;
 
 					if (picks > 0 &&
@@ -179,16 +185,19 @@ bool program_design(int start_view)
 						    picks <=
 						MAX_PICKS_TOTAL) {
 						if (view >= 0) {
-							design_spec[view].box =
-							    (uint8_t)edit_box;
-							design_spec[view].picks =
-							    (uint16_t)picks;
+							packed_block_set_box(
+							    &design_spec[view],
+							    (uint8_t)edit_box);
+							packed_block_set_picks(
+							    &design_spec[view],
+							    (uint16_t)picks);
 						} else {
-							design_spec[spec_count]
-							    .box = (uint8_t)new_box;
-							design_spec[spec_count]
-							    .picks =
-							    (uint16_t)picks;
+							packed_block_set_box(
+							    &design_spec[spec_count],
+							    (uint8_t)new_box);
+							packed_block_set_picks(
+							    &design_spec[spec_count],
+							    (uint16_t)picks);
 							spec_count++;
 						}
 					}
@@ -220,9 +229,11 @@ bool program_design(int start_view)
 							pending[i] = field[i];
 					}
 					view = target;
-					edit_box = design_spec[view].box;
+					edit_box =
+					    packed_block_box(&design_spec[view]);
 					design_field_set(
-					    field, design_spec[view].picks);
+					    field,
+					    packed_block_picks(&design_spec[view]));
 					cursor = 0;
 					box_focus = true;
 					dirty = true;
@@ -230,9 +241,11 @@ bool program_design(int start_view)
 			} else if (view >= 0) {
 				if (target < spec_count) {
 					view = target;
-					edit_box = design_spec[view].box;
+					edit_box =
+					    packed_block_box(&design_spec[view]);
 					design_field_set(
-					    field, design_spec[view].picks);
+					    field,
+					    packed_block_picks(&design_spec[view]));
 					cursor = 0;
 					box_focus = true;
 				} else {
@@ -280,9 +293,11 @@ bool program_design(int start_view)
 							pending[i] = field[i];
 					}
 					view = prev;
-					edit_box = design_spec[view].box;
+					edit_box =
+					    packed_block_box(&design_spec[view]);
 					design_field_set(
-					    field, design_spec[view].picks);
+					    field,
+					    packed_block_picks(&design_spec[view]));
 					uint8_t end = design_field_end(field);
 
 					cursor = end > 0 ? end - 1 : 0;
@@ -338,11 +353,12 @@ bool program_design(int start_view)
 				} else if (view >= 0) {
 					if (view + 1 < spec_count) {
 						view++;
-						edit_box =
-						    design_spec[view].box;
+						edit_box = packed_block_box(
+						    &design_spec[view]);
 						design_field_set(
 						    field,
-						    design_spec[view].picks);
+						    packed_block_picks(
+							&design_spec[view]));
 						end = design_field_end(field);
 						cursor = end > 0 ? end - 1 : 0;
 						box_focus = false;
@@ -359,7 +375,8 @@ bool program_design(int start_view)
 			} else if (k == '#') {
 				int picks = design_field_value(field);
 				int stored = view >= 0
-						 ? design_spec[view].picks
+						 ? packed_block_picks(
+						       &design_spec[view])
 						 : 0;
 
 				if (picks == 0) {
@@ -379,17 +396,21 @@ bool program_design(int start_view)
 						 MAX_PICKS_TOTAL);
 					ui_error(line);
 				} else if (view >= 0) {
-					design_spec[view].box = edit_box;
-					design_spec[view].picks = picks;
+					packed_block_set_box(&design_spec[view],
+							     (uint8_t)edit_box);
+					packed_block_set_picks(&design_spec[view],
+							       (uint16_t)picks);
 					Serial.printf(
 					    "  updated Blk %2d : BOX %d x %d\n",
 					    view + 1, edit_box, picks);
 					if (view + 1 < spec_count) {
 						view++;
-						edit_box = design_spec[view].box;
+						edit_box =
+						    packed_block_box(&design_spec[view]);
 						design_field_set(
 						    field,
-						    design_spec[view].picks);
+						    packed_block_picks(
+							&design_spec[view]));
 					} else {
 						view = -1;
 						new_box = pending_box;
@@ -399,8 +420,12 @@ bool program_design(int start_view)
 					cursor = 0;
 					box_focus = true;
 				} else {
-					design_spec[spec_count].box = new_box;
-					design_spec[spec_count].picks = picks;
+					packed_block_set_box(
+					    &design_spec[spec_count],
+					    (uint8_t)new_box);
+					packed_block_set_picks(
+					    &design_spec[spec_count],
+					    (uint16_t)picks);
 					spec_count++;
 					Serial.printf(
 					    "  stored Blk %2d : BOX %d x %d\n",
@@ -460,9 +485,9 @@ void design_view()
 	while (true) {
 		if (dirty) {
 			const int first = page;
-			const PatternBlock *block1 =
+			const PackedBlock *block1 =
 			    first < spec_count ? &design_spec[first] : NULL;
-			const PatternBlock *block2 =
+			const PackedBlock *block2 =
 			    first + 1 < spec_count ? &design_spec[first + 1]
 						   : NULL;
 			lcd_show_design_page(block1, first + 1, block2,

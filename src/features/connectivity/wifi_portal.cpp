@@ -314,14 +314,12 @@ static void handle_running()
 {
 	const int idx = current_pick_index;
 	const bool idx_valid = total_picks > 0 && idx >= 0 && idx < total_picks;
-	int box = 0, set_pos = 0, set_len = 0, next_box = 0, next_len = 0;
-	if (idx_valid) {
-		box = shuttle_pattern[idx];
-		set_pos = shuttle_set_pos[idx];
-		set_len = shuttle_set_len[idx];
+	uint8_t box = 0, next_box = 0;
+	uint16_t set_pos = 0, set_len = 0, next_len = 0;
+	if (idx_valid &&
+	    design_pick_info(idx, &box, &set_pos, &set_len)) {
 		const int next_idx = wrap_pick(idx + (set_len - set_pos) + 1);
-		next_box = shuttle_pattern[next_idx];
-		next_len = shuttle_set_len[next_idx];
+		design_pick_info(next_idx, &next_box, NULL, &next_len);
 	}
 
 	String json = "{";

@@ -1,0 +1,11 @@
+1. PatternBlock  - this meas the Box and Picks used bytees.
+2. Packedblock   -  this packed 2 byte used for Box and picks. 
+change all patternblock to packedblock.
+
+Total pick count should in 99999 
+
+shuttle_block_start  - is a array of starting pick indexes,
+shuttle_block_start = [0, 3, 5]
+Index 0: block 1 starts at overall pick index 0.
+Index 1: block 2 starts at overall pick index 3.
+Index 2: the design ends at index 5.

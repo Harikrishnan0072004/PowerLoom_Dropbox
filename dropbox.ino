@@ -47,12 +47,10 @@ const PatternBlock default_spec[] = {{1, 80}, {2, 4},  {1, 4}, {2, 2}, {3, 30},
 				     {2, 2},  {1, 4},  {2, 4}, {4, 20}};
 const int default_spec_count = sizeof(default_spec) / sizeof(default_spec[0]);
 
-PatternBlock design_spec[MAX_BLOCKS];
+PackedBlock design_spec[MAX_BLOCKS];
 int spec_count = 0;
 
-uint8_t shuttle_pattern[MAX_PICKS_TOTAL];
-uint16_t shuttle_set_pos[MAX_PICKS_TOTAL];
-uint16_t shuttle_set_len[MAX_PICKS_TOTAL];
+uint32_t shuttle_block_start[MAX_BLOCKS + 1];
 int total_picks = 0;
 
 int current_pick_index = 0;
@@ -84,13 +82,13 @@ const char *box_label(int box)
 	}
 }
 
-
 /** Copy the built-in pattern into the active design. */
 void design_load_default()
 {
 	spec_count = 0;
 	for (int i = 0; i < default_spec_count && i < MAX_BLOCKS; i++)
-		design_spec[spec_count++] = default_spec[i];
+		packed_block_from_pattern(&design_spec[spec_count++],
+					  &default_spec[i]);
 }
 
 /** Return the total number of picks represented by the active design. */
@@ -98,30 +96,66 @@ int design_total_picks()
 {
 	int sum = 0;
 	for (int i = 0; i < spec_count; i++)
-		sum += design_spec[i].picks;
+		sum += packed_block_picks(&design_spec[i]);
 	return sum;
 }
 
-/** Expand design blocks into per-pick arrays used by the run loop. */
+/** Build cumulative pick offsets for the active block design. */
 bool decompress_pattern()
 {
 	int index = 0;
+	shuttle_block_start[0] = 0;
 	for (int i = 0; i < spec_count; i++) {
-		for (int p = 0; p < design_spec[i].picks; p++) {
-			if (index >= MAX_PICKS_TOTAL) {
-				total_picks = index;
-				return false;
-			}
-			shuttle_pattern[index] = design_spec[i].box;
-			shuttle_set_pos[index] = p + 1;
-			shuttle_set_len[index] = design_spec[i].picks;
-			index++;
+
+		const uint16_t picks = packed_block_picks(&design_spec[i]);
+		shuttle_block_start[i + 1] = shuttle_block_start[i] + picks;
+		index += picks;
+		if (index > MAX_PICKS_TOTAL) {
+			total_picks = MAX_PICKS_TOTAL;
+			for (int j = i + 2; j <= spec_count; j++)
+				shuttle_block_start[j] = UINT32_MAX;
+			return false;
 		}
 	}
 	total_picks = index;
 	return total_picks > 0;
 }
 
+bool design_pick_info(int index, uint8_t *box, uint16_t *pos, uint16_t *len)
+{
+	if (index < 0 || index >= total_picks || spec_count <= 0)
+		return false;
+
+	const uint32_t pick_index = (uint32_t)index;
+	int low = 0;
+	int high = spec_count;
+	while (low + 1 < high) {
+		const int mid = low + (high - low) / 2;
+		if (shuttle_block_start[mid] <= pick_index)
+			low = mid;
+		else
+			high = mid;
+	}
+
+	const uint32_t start = shuttle_block_start[low];
+	const uint32_t end = shuttle_block_start[low + 1];
+	if (pick_index < start || pick_index >= end)
+		return false;
+
+	if (box)
+		*box = packed_block_box(&design_spec[low]);
+	if (pos)
+		*pos = (uint16_t)(pick_index - start + 1);
+	if (len)
+		*len = (uint16_t)(end - start);
+	return true;
+}
+static uint8_t pick_box(int index)
+{
+	uint8_t box = 0;
+	design_pick_info(index, &box, NULL, NULL);
+	return box;
+}
 /** Wrap an arbitrary pick index into the active pattern's valid range. */
 int wrap_pick(int i)
 {
@@ -140,8 +174,9 @@ void design_print_serial()
 		      design_total_picks());
 	for (int i = 0; i < spec_count; i++)
 		Serial.printf("  Blk %2d : BOX %d x %3d picks  (%s)\n", i + 1,
-			      design_spec[i].box, design_spec[i].picks,
-			      box_label(design_spec[i].box));
+			      packed_block_box(&design_spec[i]),
+			      packed_block_picks(&design_spec[i]),
+			      box_label(packed_block_box(&design_spec[i])));
 	Serial.println("-----------------------------------");
 }
 
@@ -162,14 +197,24 @@ void ui_error(const char *msg)
 
 #if defined(ARDUINO_ARCH_ESP32)
 static portMUX_TYPE designMux = portMUX_INITIALIZER_UNLOCKED;
-#define DESIGN_LOCK()   do { portENTER_CRITICAL(&designMux); } while (0)
-#define DESIGN_UNLOCK() do { portEXIT_CRITICAL(&designMux); } while (0)
+#define DESIGN_LOCK()                                                          \
+	do {                                                                   \
+		portENTER_CRITICAL(&designMux);                                \
+	} while (0)
+#define DESIGN_UNLOCK()                                                        \
+	do {                                                                   \
+		portEXIT_CRITICAL(&designMux);                                 \
+	} while (0)
 #else
-#define DESIGN_LOCK()   do { } while (0)
-#define DESIGN_UNLOCK() do { } while (0)
+#define DESIGN_LOCK()                                                          \
+	do {                                                                   \
+	} while (0)
+#define DESIGN_UNLOCK()                                                        \
+	do {                                                                   \
+	} while (0)
 #endif
 
-static PatternBlock designPendingBlocks[MAX_BLOCKS];
+static PackedBlock designPendingBlocks[MAX_BLOCKS];
 static volatile int designPendingCount = 0;
 static volatile bool designPending = false;
 static volatile bool designPendingIsSource = false;
@@ -238,7 +283,8 @@ DesignRequestResult design_request_update(const PatternBlock *blocks, int count)
 	DESIGN_LOCK();
 	if (!designPending) {
 		for (int i = 0; i < count; i++)
-			designPendingBlocks[i] = blocks[i];
+			packed_block_from_pattern(&designPendingBlocks[i],
+						  &blocks[i]);
 		designPendingCount = count;
 		designPending = true;
 		queued = true;
@@ -275,7 +321,7 @@ void design_service_pending(void)
 	if (!designPending)
 		return;
 
-	static PatternBlock blocks[MAX_BLOCKS];
+	static PackedBlock blocks[MAX_BLOCKS];
 	int count = 0;
 	bool apply_source = false;
 	uint8_t source = DESIGN_SOURCE_USER;
@@ -357,7 +403,7 @@ int design_snapshot(PatternBlock *out, int max)
 	if (count > max)
 		count = max;
 	for (int i = 0; i < count; i++)
-		out[i] = design_spec[i];
+		pattern_block_from_packed(&out[i], &design_spec[i]);
 	DESIGN_UNLOCK();
 
 	return count;
@@ -425,7 +471,8 @@ void run_menu()
 				decompress_pattern();
 			}
 			/* The new design is live from pick 1; keep the menu
-			 * open like the current-design view does after a save. */
+			 * open like the current-design view does after a save.
+			 */
 			current_pick_index = 0;
 			picks_woven = 0;
 			virtual_crank_angle = 0;
@@ -442,18 +489,23 @@ void run_menu()
 			if (confirm == 'A') {
 				coil_release_active();
 #if defined(ARDUINO_ARCH_ESP32)
-				Serial.printf("[OTA] heap free: %u, psram free: %u (before portal)\n",
-					      (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram());
+				Serial.printf("[OTA] heap free: %u, psram "
+					      "free: %u (before portal)\n",
+					      (unsigned)ESP.getFreeHeap(),
+					      (unsigned)ESP.getFreePsram());
 #endif
 				lcd_show_ota_screen(LCD_OTA_PORTAL_STARTING);
 				if (!wifi_portal_start()) {
 					Serial.println(
-					    "[Wi-Fi] Could not start the setup portal task");
-					lcd_show_ota_screen(LCD_OTA_PORTAL_FAILED);
+					    "[Wi-Fi] Could not start the setup "
+					    "portal task");
+					lcd_show_ota_screen(
+					    LCD_OTA_PORTAL_FAILED);
 					keypad_wait_key();
 				} else {
 					vTaskDelay(pdMS_TO_TICKS(3000));
-					lcd_show_ota_screen(LCD_OTA_PORTAL_STARTED);
+					lcd_show_ota_screen(
+					    LCD_OTA_PORTAL_STARTED);
 					keypad_wait_key();
 				}
 				dirty = true;
@@ -474,24 +526,22 @@ void run_menu()
 void update_outputs(int pattern_index)
 {
 #if DROPBOX_FEATURE_LCD_VERBOSE_LOG
-    Serial.printf(
-        "[LCD DEBUG] update_outputs called: index=%d\n",
-        pattern_index
-    );
+	Serial.printf("[LCD DEBUG] update_outputs called: index=%d\n",
+		      pattern_index);
 #endif
 
-    int box_number = shuttle_pattern[pattern_index];
-    display_box_number(box_number);
+	int box_number = pick_box(pattern_index);
+	display_box_number(box_number);
 
 #if DROPBOX_FEATURE_LCD_VERBOSE_LOG
-    Serial.println("[LCD DEBUG] Calling lcd_show_status()");
+	Serial.println("[LCD DEBUG] Calling lcd_show_status()");
 #endif
 
-    lcd_show_status(pattern_index,
-		    machine_state == ST_RUN && !design_machine_idle());
+	lcd_show_status(pattern_index,
+			machine_state == ST_RUN && !design_machine_idle());
 
 #if DROPBOX_FEATURE_LCD_VERBOSE_LOG
-    Serial.println("[LCD DEBUG] lcd_show_status() completed");
+	Serial.println("[LCD DEBUG] lcd_show_status() completed");
 #endif
 }
 
@@ -523,7 +573,7 @@ static int apply_wanted_box(void)
 	if (total_picks <= 0)
 		return 0;
 
-	const int wanted = shuttle_pattern[current_pick_index];
+	const int wanted = pick_box(current_pick_index);
 	if (wanted == box_set)
 		return 0;
 
@@ -543,8 +593,10 @@ static void jump_block(int direction)
 	if (total_picks <= 0)
 		return;
 
-	const int pos = shuttle_set_pos[current_pick_index];
-	const int len = shuttle_set_len[current_pick_index];
+	uint16_t pos;
+	uint16_t len;
+	if (!design_pick_info(current_pick_index, NULL, &pos, &len))
+		return;
 
 	int target;
 	if (direction > 0) {
@@ -552,7 +604,10 @@ static void jump_block(int direction)
 	} else {
 		const int start = current_pick_index - (pos - 1);
 		const int prev_last = wrap_pick(start - 1);
-		target = prev_last - (shuttle_set_len[prev_last] - 1);
+		uint16_t prev_len;
+		if (!design_pick_info(prev_last, NULL, NULL, &prev_len))
+			return;
+		target = prev_last - (prev_len - 1);
 	}
 
 	current_pick_index = wrap_pick(target);
@@ -562,7 +617,7 @@ static void jump_block(int direction)
 
 	Serial.printf("[JOG %s BOX] now at pick %d/%d (BOX %d)\n",
 		      direction < 0 ? "PREV" : "NEXT", current_pick_index + 1,
-		      total_picks, shuttle_pattern[current_pick_index]);
+		      total_picks, pick_box(current_pick_index));
 
 	update_outputs(current_pick_index);
 }
@@ -585,7 +640,7 @@ void jog_pick(int delta)
 
 	Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
 		      delta < 0 ? "BACK" : "FWD ", current_pick_index + 1,
-		      total_picks, shuttle_pattern[current_pick_index]);
+		      total_picks, pick_box(current_pick_index));
 
 	update_outputs(current_pick_index);
 }
@@ -607,7 +662,7 @@ static void jump_to_pick(int pick)
 	mark_run_state_dirty();
 	Serial.printf("[JOG] jumped to pick %d/%d (BOX %d)\n",
 		      current_pick_index + 1, total_picks,
-		      shuttle_pattern[current_pick_index]);
+		      pick_box(current_pick_index));
 	update_outputs(current_pick_index);
 }
 
@@ -737,9 +792,9 @@ void setup()
 	board_rs485_idle();
 
 	Serial.begin(115200);
-    delay(2000);
+	delay(2000);
 
-#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE && \
+#if defined(ARDUINO_USB_MODE) && ARDUINO_USB_MODE &&                           \
     defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
 	// Don't let a non-draining USB host stall loop() for ~2 s per print
 	Serial.setTxTimeoutMs(0);
@@ -751,22 +806,25 @@ void setup()
 	log_buffer_seed(log_last_seq);
 	flash_log_start();
 	Serial.println("\n=================================================");
-	Serial.printf("[DEBUG] setup() running on core %d\n", DROPBOX_CORE_ID());
+	Serial.printf("[DEBUG] setup() running on core %d\n",
+		      DROPBOX_CORE_ID());
 	if (flash_log_ready())
-		Serial.printf("[LOG] Flash log: %lu KB, boot #%lu, last seq %lu\n",
-			      (unsigned long)(flash_log_capacity_bytes() / 1024),
-			      (unsigned long)flash_log_boot_number(),
-			      (unsigned long)log_last_seq);
+		Serial.printf(
+		    "[LOG] Flash log: %lu KB, boot #%lu, last seq %lu\n",
+		    (unsigned long)(flash_log_capacity_bytes() / 1024),
+		    (unsigned long)flash_log_boot_number(),
+		    (unsigned long)log_last_seq);
 	else
 		Serial.println("[LOG] Flash log unavailable; RAM ring only");
 #if defined(ARDUINO_ARCH_ESP32)
 	const esp_reset_reason_t boot_reason = esp_reset_reason();
 	const esp_partition_t *run_slot = esp_ota_get_running_partition();
-	Serial.printf("[BOOT] reset reason: %s (%d), flash %u KB, slot %s @0x%06X\n",
-		      reset_reason_name(boot_reason), (int)boot_reason,
-		      (unsigned)(ESP.getFlashChipSize() / 1024),
-		      run_slot ? run_slot->label : "?",
-		      run_slot ? (unsigned)run_slot->address : 0u);
+	Serial.printf(
+	    "[BOOT] reset reason: %s (%d), flash %u KB, slot %s @0x%06X\n",
+	    reset_reason_name(boot_reason), (int)boot_reason,
+	    (unsigned)(ESP.getFlashChipSize() / 1024),
+	    run_slot ? run_slot->label : "?",
+	    run_slot ? (unsigned)run_slot->address : 0u);
 #endif
 #if defined(RS485_TX_PIN) && defined(RS485_RX_PIN)
 	Serial.printf("[RS485] TX=%d held at 0, RX=%d input\n", RS485_TX_PIN,
@@ -786,25 +844,27 @@ void setup()
 	lcd_show_boot();
 #if DROPBOX_FEATURE_WARP_SENSE
 	if (warp_sense_init())
-		Serial.printf("[WARP] sensor on GPIO %d (switch to GND, idle HIGH)\n",
-			      WARP_SENSE_PIN);
+		Serial.printf(
+		    "[WARP] sensor on GPIO %d (switch to GND, idle HIGH)\n",
+		    WARP_SENSE_PIN);
 #endif
 #if DROPBOX_FEATURE_WEFT_SENSE
 	if (weft_sense_init())
-		Serial.printf("[WEFT] sensor on GPIO %d (switch to GND, idle HIGH)\n",
-			      WEFT_SENSE_PIN);
+		Serial.printf(
+		    "[WEFT] sensor on GPIO %d (switch to GND, idle HIGH)\n",
+		    WEFT_SENSE_PIN);
 #endif
 #if DROPBOX_FEATURE_RUNSTATE_STORAGE
-	#if !DROPBOX_FEATURE_LCD
-		if (!board_i2c_init()) {
-			Serial.println("[I2C] Bus initialization failed");
-		}
-	#endif
+#if !DROPBOX_FEATURE_LCD
+	if (!board_i2c_init()) {
+		Serial.println("[I2C] Bus initialization failed");
+	}
+#endif
 	i2c_scan();
 	const EepromSelfTestResult eeprom_result = eeprom_self_test();
 	lcd_show_boot_status(storage_status_text(eeprom_result));
 #endif
-#if DROPBOX_OTA_PORTAL_ON_BOOT && DROPBOX_FEATURE_OTA && \
+#if DROPBOX_OTA_PORTAL_ON_BOOT && DROPBOX_FEATURE_OTA &&                       \
     defined(ARDUINO_ARCH_ESP32)
 	if (wifi_portal_start())
 		Serial.println("[WiFi] Portal up at boot (test build)");
@@ -822,8 +882,7 @@ void setup()
 
 	keypad_init();
 	Serial.println("\n=================================================");
-	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + \n",
-		      DROPBOX_PRODUCT_NAME);
+	Serial.printf("  %s -- 4x4 KEYPAD + CD4511 + \n", DROPBOX_PRODUCT_NAME);
 #if DROPBOX_FEATURE_FIRMWARE_VERSION
 	Serial.printf("  Firmware version: %s\n", DROPBOX_FIRMWARE_VERSION);
 #endif
@@ -839,8 +898,8 @@ void setup()
 	bool design_loaded = false;
 	if (!board_storage_init(service_settings_addr() +
 				service_settings_bytes)) {
-		Serial.println(
-		    "[FLASH] EEPROM emulation initialization failed; using default design");
+		Serial.println("[FLASH] EEPROM emulation initialization "
+			       "failed; using default design");
 	} else {
 		service_settings_load();
 #if DROPBOX_FEATURE_DESIGN_STORAGE
@@ -850,7 +909,7 @@ void setup()
 	}
 	if (!design_loaded) {
 		design_load_default();
-	Serial.println("[FLASH] Using built-in default design");
+		Serial.println("[FLASH] Using built-in default design");
 	}
 
 	if (!decompress_pattern()) {
@@ -864,81 +923,84 @@ void setup()
 	Serial.println("[KEYS] B=back  A=fwd  5/6=box  0=goto 1  #=menu\n");
 
 	/* Restore position only; every boot starts in ST_RUN. */
-bool no_saved_position = false;
-bool eeprom_read_failed = false;
-int restored_box = 0;
+	bool no_saved_position = false;
+	bool eeprom_read_failed = false;
+	int restored_box = 0;
 
 #if DROPBOX_FEATURE_RUNSTATE_STORAGE
-RunStateInfo run_info;
-switch (runstate_load_latest(&run_info)) {
-case RUNSTATE_LOAD_FOUND:
-    if (current_pick_index < 0 ||
-        current_pick_index >= total_picks) {
-        Serial.printf("[%s] saved pick index doesn't fit this design; "
-                      "resetting to pick 1\n",
-                      DROPBOX_STORAGE_NAME);
-        current_pick_index = 0;
-        picks_woven = 0;
-    } else if (run_info.pending_box_change) {
-        /* The release after the coil charge was never recorded, so the
-         * box position is unknown. Rewind one pick; the next HIGH->LOW
-         * edge repeats the same box transition. */
-        current_pick_index = current_pick_index > 0
-                                 ? current_pick_index - 1
-                                 : total_picks - 1;
-        if (picks_woven > 0)
-            picks_woven--;
-        restored_box = run_info.prev_box;
-        Serial.printf("[RECOVER] box change not confirmed; rewound "
-                      "to pick %d BOX %d\n",
-                      current_pick_index + 1, restored_box);
-    } else {
-        restored_box = run_info.box_set;
-    }
-    if (restored_box < 1 || restored_box > 4)
-        restored_box = 0;
-    break;
+	RunStateInfo run_info;
+	switch (runstate_load_latest(&run_info)) {
+	case RUNSTATE_LOAD_FOUND:
+		if (current_pick_index < 0 ||
+		    current_pick_index >= total_picks) {
+			Serial.printf(
+			    "[%s] saved pick index doesn't fit this design; "
+			    "resetting to pick 1\n",
+			    DROPBOX_STORAGE_NAME);
+			current_pick_index = 0;
+			picks_woven = 0;
+		} else if (run_info.pending_box_change) {
+			/* The release after the coil charge was never recorded,
+			 * so the box position is unknown. Rewind one pick; the
+			 * next HIGH->LOW edge repeats the same box transition.
+			 */
+			current_pick_index = current_pick_index > 0
+						 ? current_pick_index - 1
+						 : total_picks - 1;
+			if (picks_woven > 0)
+				picks_woven--;
+			restored_box = run_info.prev_box;
+			Serial.printf(
+			    "[RECOVER] box change not confirmed; rewound "
+			    "to pick %d BOX %d\n",
+			    current_pick_index + 1, restored_box);
+		} else {
+			restored_box = run_info.box_set;
+		}
+		if (restored_box < 1 || restored_box > 4)
+			restored_box = 0;
+		break;
 
-case RUNSTATE_LOAD_NO_RECORD:
-    current_pick_index = 0;
-    picks_woven = 0;
-    no_saved_position = true;
-    break;
+	case RUNSTATE_LOAD_NO_RECORD:
+		current_pick_index = 0;
+		picks_woven = 0;
+		no_saved_position = true;
+		break;
 
-case RUNSTATE_LOAD_READ_FAILED:
-    current_pick_index = 0;
-    picks_woven = 0;
-    eeprom_read_failed = true;
-    break;
-}
+	case RUNSTATE_LOAD_READ_FAILED:
+		current_pick_index = 0;
+		picks_woven = 0;
+		eeprom_read_failed = true;
+		break;
+	}
 #endif
 
+	machine_state = ST_RUN;
+	virtual_crank_angle = 0;
+	pick_incremented_flag = true;
+	last_switch_state = sensor_encoder_is_high();
+	mark_run_state_dirty();
+	update_outputs(current_pick_index);
 
-machine_state = ST_RUN;
-virtual_crank_angle = 0;
-pick_incremented_flag = true;
-last_switch_state = sensor_encoder_is_high();
-mark_run_state_dirty();
-update_outputs(current_pick_index);
+	/* Seed the coil register from the resumed box; no coil is pulsed here.
+	 */
+	if (restored_box > 0)
+		box_set = restored_box;
+	else
+		box_set = pick_box(current_pick_index);
+	runstate_set_coil_state(false, (uint8_t)box_set, (uint8_t)box_set);
+	box_change_pending = false;
+	Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
+		      total_picks, box_set);
 
-/* Seed the coil register from the resumed box; no coil is pulsed here. */
-if (restored_box > 0)
-	box_set = restored_box;
-else
-	box_set = shuttle_pattern[current_pick_index];
-runstate_set_coil_state(false, (uint8_t)box_set, (uint8_t)box_set);
-box_change_pending = false;
-Serial.printf("[BOOT] pick %d/%d  BOX %d\n", current_pick_index + 1,
-	      total_picks, box_set);
-
-if (eeprom_read_failed) {
-    lcd_show_status_line(
-        storage_status_text(EEPROM_SELF_TEST_READ_FAILED));
-    update_outputs(current_pick_index);
-} else if (no_saved_position) {
-    lcd_show_status_line("No last Memory");
-    update_outputs(current_pick_index);
-}
+	if (eeprom_read_failed) {
+		lcd_show_status_line(
+		    storage_status_text(EEPROM_SELF_TEST_READ_FAILED));
+		update_outputs(current_pick_index);
+	} else if (no_saved_position) {
+		lcd_show_status_line("No last Memory");
+		update_outputs(current_pick_index);
+	}
 	ms_per_degree =
 	    (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
 	if (ms_per_degree < 1)
@@ -952,7 +1014,8 @@ void loop()
 	static bool core_printed = false;
 	if (!core_printed) {
 		core_printed = true;
-		Serial.printf("[DEBUG] loop() running on core %d\n", DROPBOX_CORE_ID());
+		Serial.printf("[DEBUG] loop() running on core %d\n",
+			      DROPBOX_CORE_ID());
 	}
 	design_track_idle();
 	design_service_pending();
@@ -1048,8 +1111,8 @@ void loop()
 			/* The menu suspends pick handling, so it stays closed
 			 * while the loom is moving. Idle = no pick for 2 s. */
 			if (!loom_idle()) {
-				Serial.println(
-				    "[INPUT REJECTED] menu locked: loom moving");
+				Serial.println("[INPUT REJECTED] menu locked: "
+					       "loom moving");
 				break;
 			}
 			run_menu();
@@ -1095,7 +1158,7 @@ void loop()
 				Serial.printf(
 				    "Angle:240 | Pick %d/%d -> BOX %d\n",
 				    current_pick_index + 1, total_picks,
-				    shuttle_pattern[current_pick_index]);
+				    pick_box(current_pick_index));
 				update_outputs(current_pick_index);
 			}
 			if (virtual_crank_angle == 0 &&
@@ -1114,7 +1177,8 @@ void loop()
 		if (last_switch_state == true && cur == false) {
 
 			if (!sensor_encoder_is_high()) {
-				Serial.printf("High to low  (metal in -> pick)\n");
+				Serial.printf(
+				    "High to low  (metal in -> pick)\n");
 
 				current_pick_index =
 				    wrap_pick(current_pick_index + 1);
@@ -1128,12 +1192,12 @@ void loop()
 				runstate_set_coil_state(box_change_pending,
 							(uint8_t)box_set,
 							(uint8_t)prev_box);
-                 
-				#if DROPBOX_FEATURE_RUNSTATE_STORAGE
+
+#if DROPBOX_FEATURE_RUNSTATE_STORAGE
 				if (run_state_dirty && runstate_save()) {
 					run_state_dirty = false;
 				}
-				#endif
+#endif
 			}
 		} else if (last_switch_state == false && cur == true) {
 			Serial.printf("low to High  (metal out -> release)\n");
@@ -1146,8 +1210,7 @@ void loop()
 			 * box change finished, so boot must not rewind it. */
 			if (box_change_pending) {
 				box_change_pending = false;
-				runstate_set_coil_state(false,
-							(uint8_t)box_set,
+				runstate_set_coil_state(false, (uint8_t)box_set,
 							(uint8_t)box_set);
 				if (runstate_save())
 					run_state_dirty = false;
@@ -1184,23 +1247,22 @@ void loop()
 	static bool ota_confirmed = false;
 	static bool ota_confirm_message = false;
 	static uint32_t ota_confirm_message_at = 0;
-if (!ota_confirmed &&
-    ota_booted_from_update() &&
-    millis() >= 60000) {
-    if (ota_confirm_boot()) {
-        ota_confirmed = true;
-        Serial.println("[OTA] Image confirmed; rollback cancelled");
-        lcd_show_ota_result(true);
-       ota_confirm_message = true;
-		ota_confirm_message_at = millis();
-    } else {
-        ota_confirmed = true;
-        Serial.println("[OTA] Could not confirm the running image");
-        lcd_show_ota_result(false);
-    }
-}
-	if (ota_confirm_message &&
-	    millis() - ota_confirm_message_at >= 2000) {
+	if (!ota_confirmed && ota_booted_from_update() && millis() >= 60000) {
+		if (ota_confirm_boot()) {
+			ota_confirmed = true;
+			Serial.println(
+			    "[OTA] Image confirmed; rollback cancelled");
+			lcd_show_ota_result(true);
+			ota_confirm_message = true;
+			ota_confirm_message_at = millis();
+		} else {
+			ota_confirmed = true;
+			Serial.println(
+			    "[OTA] Could not confirm the running image");
+			lcd_show_ota_result(false);
+		}
+	}
+	if (ota_confirm_message && millis() - ota_confirm_message_at >= 2000) {
 		update_outputs(current_pick_index);
 		ota_confirm_message = false;
 	}
