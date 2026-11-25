@@ -9,3 +9,12 @@ shuttle_block_start = [0, 3, 5]
 Index 0: block 1 starts at overall pick index 0.
 Index 1: block 2 starts at overall pick index 3.
 Index 2: the design ends at index 5.
+
+1 entry for blob overhead + 32 entries for 1,024 bytes = 33 entries
+33 × 32 bytes = 1,056 accounted bytes
+
+
+packed_block.h  - the 2  byte packed block encoding 
+design_record.h - pack/unpack = crc .
+design_entroy.cpp - program_design(operator entry)
+design_record.h - service_setting 

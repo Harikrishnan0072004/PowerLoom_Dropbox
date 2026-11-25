@@ -34,38 +34,38 @@ static void log_bitfield_samples(const char *operation, const uint8_t *buf,
 				 int count)
 {
 	const uint16_t header = record_word(buf, 16);
-	platform_log(
-	    "[DESIGN] bitfield %s: header=0x%04X bytes=%02X %02X "
-	    "version=%u count=%u\n",
-	    operation, (unsigned)header, (unsigned)buf[16], (unsigned)buf[17],
-	    (unsigned)(header >> 9), (unsigned)(header & 0x01FFu));
+	platform_log("[DESIGN] bitfield %s: header=0x%04X bytes=%02X %02X "
+		     "version=%u count=%u\n",
+		     operation, (unsigned)header, (unsigned)buf[16],
+		     (unsigned)buf[17], (unsigned)(header >> 9),
+		     (unsigned)(header & 0x01FFu));
 
 	const int samples = count < 3 ? count : 3;
 	for (int i = 0; i < samples; i++) {
 		const size_t offset = 20u + (size_t)i * 2u;
 		const uint16_t raw = record_word(buf, offset);
-		platform_log(
-		    "[DESIGN] bitfield %s block[%d]: raw=0x%04X bytes=%02X %02X "
-		    "box=%u box_m1=%u picks=%u picks_m1=%u\n",
-		    operation, i, (unsigned)raw, (unsigned)buf[offset],
-		    (unsigned)buf[offset + 1],
-		    (unsigned)((raw & 0x0003u) + 1u),
-		    (unsigned)(raw & 0x0003u),
-		    (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
+		platform_log("[DESIGN] bitfield %s block[%d]: raw=0x%04X "
+			     "bytes=%02X %02X "
+			     "box=%u box_m1=%u picks=%u picks_m1=%u\n",
+			     operation, i, (unsigned)raw, (unsigned)buf[offset],
+			     (unsigned)buf[offset + 1],
+			     (unsigned)((raw & 0x0003u) + 1u),
+			     (unsigned)(raw & 0x0003u),
+			     (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
 	}
 
 	if (count > samples) {
 		const int i = count - 1;
 		const size_t offset = 20u + (size_t)i * 2u;
 		const uint16_t raw = record_word(buf, offset);
-		platform_log(
-		    "[DESIGN] bitfield %s block[%d]: raw=0x%04X bytes=%02X %02X "
-		    "box=%u box_m1=%u picks=%u picks_m1=%u\n",
-		    operation, i, (unsigned)raw, (unsigned)buf[offset],
-		    (unsigned)buf[offset + 1],
-		    (unsigned)((raw & 0x0003u) + 1u),
-		    (unsigned)(raw & 0x0003u),
-		    (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
+		platform_log("[DESIGN] bitfield %s block[%d]: raw=0x%04X "
+			     "bytes=%02X %02X "
+			     "box=%u box_m1=%u picks=%u picks_m1=%u\n",
+			     operation, i, (unsigned)raw, (unsigned)buf[offset],
+			     (unsigned)buf[offset + 1],
+			     (unsigned)((raw & 0x0003u) + 1u),
+			     (unsigned)(raw & 0x0003u),
+			     (unsigned)((raw >> 2) + 1u), (unsigned)(raw >> 2));
 	}
 }
 
@@ -130,8 +130,7 @@ static bool store_read_packed(uint8_t slot, uint8_t *buf, size_t cap,
 	return true;
 }
 
-static bool store_commit_blob(uint8_t slot, uint8_t *buf, size_t len,
-			      int count)
+static bool store_commit_blob(uint8_t slot, uint8_t *buf, size_t len, int count)
 {
 	const uint32_t needed = design_store_entries_for(len);
 	DesignStoreSpace space;
@@ -150,9 +149,10 @@ static bool store_commit_blob(uint8_t slot, uint8_t *buf, size_t len,
 	if (!store_open(slot, NVS_READWRITE, &handle, key))
 		return false;
 
-	esp_err_t err = nvs_set_blob(handle, key, buf, len);
+	esp_err_t err = nvs_set_blob(handle, key, buf,
+				     len); // write 1024 bytes to key "d0 "
 	if (err == ESP_OK)
-		err = nvs_commit(handle);
+		err = nvs_commit(handle); // flush to flash
 	nvs_close(handle);
 	if (err != ESP_OK)
 		return false;
@@ -237,16 +237,16 @@ bool design_store_info(uint8_t slot, DesignStoreInfo *out)
 		return false;
 	memset(out, 0, sizeof(*out));
 
-	PatternBlock blocks[MAX_BLOCKS];
+	PackedBlock blocks[MAX_BLOCKS];
 	int count = 0;
-	if (!store_read(slot, portal_buf, sizeof portal_buf, out->name,
-			sizeof out->name, blocks, MAX_BLOCKS, &count))
+	if (!store_read_packed(slot, portal_buf, sizeof portal_buf, out->name,
+			       sizeof out->name, blocks, MAX_BLOCKS, &count))
 		return false;
 
 	out->exists = true;
 	out->blocks = (uint16_t)count;
 	for (int i = 0; i < count; i++)
-		out->picks += blocks[i].picks;
+		out->picks += packed_block_picks(&blocks[i]);
 	return true;
 }
 
@@ -255,13 +255,14 @@ bool design_store_rename(uint8_t slot, const char *name)
 	if (!design_record_name_valid(name))
 		return false;
 
-	PatternBlock blocks[MAX_BLOCKS];
+	PackedBlock blocks[MAX_BLOCKS];
 	int count = 0;
-	if (!store_read(slot, portal_buf, sizeof portal_buf, NULL, 0, blocks,
-			MAX_BLOCKS, &count))
+	if (!store_read_packed(slot, portal_buf, sizeof portal_buf, NULL, 0,
+			       blocks, MAX_BLOCKS, &count))
 		return false;
 
-	return design_store_add(slot, name, blocks, count);
+	return store_write_packed(slot, name, blocks, count, portal_buf,
+				  sizeof portal_buf);
 }
 
 int design_store_free_slot(void)

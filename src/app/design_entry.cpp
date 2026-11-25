@@ -70,7 +70,7 @@ static void design_row_fill(LcdDesignRow *row, int block, int box,
  *  Returns false when the operator cancelled; the design is unchanged. */
 bool program_design(int start_view)
 {
-	int view = -1;          /* -1 = working block, else reviewed index */
+	int view = -1; /* -1 = working block, else reviewed index */
 	int new_box = 0;
 	int edit_box = 0;
 	bool box_focus = true;
@@ -86,6 +86,9 @@ bool program_design(int start_view)
 
 	int previous_count = spec_count;
 	static PackedBlock previous_spec[MAX_BLOCKS];
+	/*backupfirst - copyes the current design_spec[] into previous_spec
+	  so pressing * to cancel restore the old design
+	 */
 	for (int i = 0; i < previous_count; i++)
 		previous_spec[i] = design_spec[i];
 
@@ -122,12 +125,13 @@ bool program_design(int start_view)
 				char stored[4];
 
 				design_field_set(
-				    stored,
-				    packed_block_picks(&design_spec[spec_count - 1]));
-				design_row_fill(&above_row, spec_count,
-						packed_block_box(
-						    &design_spec[spec_count - 1]),
-						stored);
+				    stored, packed_block_picks(
+						&design_spec[spec_count - 1]));
+				design_row_fill(
+				    &above_row, spec_count,
+				    packed_block_box(
+					&design_spec[spec_count - 1]),
+				    stored);
 				design_row_fill(&below_row, spec_count + 1,
 						new_box, field);
 				above = &above_row;
@@ -165,16 +169,16 @@ bool program_design(int start_view)
 		if (k == 0) {
 			if ((uint32_t)(millis() - lastKeyMs) >=
 			    DESIGN_ENTRY_TIMEOUT_MS) {
-				/* Keep the block still on screen if it is valid,
-				 * then leave through the normal save path. */
+				/* Keep the block still on screen if it is
+				 * valid, then leave through the normal save
+				 * path. */
 				if (!box_focus) {
 					const int picks =
 					    design_field_value(field);
 					const int stored =
-					    view >= 0
-						? packed_block_picks(
-						      &design_spec[view])
-						: 0;
+					    view >= 0 ? packed_block_picks(
+							    &design_spec[view])
+						      : 0;
 
 					if (picks > 0 &&
 					    picks <= MAX_PICKS_PER_BLOCK &&
@@ -193,18 +197,20 @@ bool program_design(int start_view)
 							    (uint16_t)picks);
 						} else {
 							packed_block_set_box(
-							    &design_spec[spec_count],
+							    &design_spec
+								[spec_count],
 							    (uint8_t)new_box);
 							packed_block_set_picks(
-							    &design_spec[spec_count],
+							    &design_spec
+								[spec_count],
 							    (uint16_t)picks);
 							spec_count++;
 						}
 					}
 				}
 				if (spec_count > 0) {
-					Serial.println(
-					    "[PROGRAM MODE] idle 2 min -- saving");
+					Serial.println("[PROGRAM MODE] idle 2 "
+						       "min -- saving");
 					break;
 				}
 			}
@@ -216,8 +222,8 @@ bool program_design(int start_view)
 		/* A/B step between the block lines; the working line's
 		 * unfinished digits wait in pending while the list is open. */
 		if (k == 'A' || k == 'B') {
-			const int target =
-			    (view >= 0 ? view : spec_count) + (k == 'B' ? 1 : -1);
+			const int target = (view >= 0 ? view : spec_count) +
+					   (k == 'B' ? 1 : -1);
 
 			if (k == 'A') {
 				if (target >= 0) {
@@ -229,11 +235,11 @@ bool program_design(int start_view)
 							pending[i] = field[i];
 					}
 					view = target;
-					edit_box =
-					    packed_block_box(&design_spec[view]);
+					edit_box = packed_block_box(
+					    &design_spec[view]);
 					design_field_set(
-					    field,
-					    packed_block_picks(&design_spec[view]));
+					    field, packed_block_picks(
+						       &design_spec[view]));
 					cursor = 0;
 					box_focus = true;
 					dirty = true;
@@ -241,11 +247,11 @@ bool program_design(int start_view)
 			} else if (view >= 0) {
 				if (target < spec_count) {
 					view = target;
-					edit_box =
-					    packed_block_box(&design_spec[view]);
+					edit_box = packed_block_box(
+					    &design_spec[view]);
 					design_field_set(
-					    field,
-					    packed_block_picks(&design_spec[view]));
+					    field, packed_block_picks(
+						       &design_spec[view]));
 					cursor = 0;
 					box_focus = true;
 				} else {
@@ -293,11 +299,11 @@ bool program_design(int start_view)
 							pending[i] = field[i];
 					}
 					view = prev;
-					edit_box =
-					    packed_block_box(&design_spec[view]);
+					edit_box = packed_block_box(
+					    &design_spec[view]);
 					design_field_set(
-					    field,
-					    packed_block_picks(&design_spec[view]));
+					    field, packed_block_picks(
+						       &design_spec[view]));
 					uint8_t end = design_field_end(field);
 
 					cursor = end > 0 ? end - 1 : 0;
@@ -319,7 +325,8 @@ bool program_design(int start_view)
 				} else {
 					spec_count = previous_count;
 					for (int i = 0; i < spec_count; i++)
-						design_spec[i] = previous_spec[i];
+						design_spec[i] =
+						    previous_spec[i];
 					Serial.println(
 					    "[PROGRAM MODE] cancelled -- "
 					    "previous design kept");
@@ -374,10 +381,10 @@ bool program_design(int start_view)
 				}
 			} else if (k == '#') {
 				int picks = design_field_value(field);
-				int stored = view >= 0
-						 ? packed_block_picks(
-						       &design_spec[view])
-						 : 0;
+				int stored =
+				    view >= 0
+					? packed_block_picks(&design_spec[view])
+					: 0;
 
 				if (picks == 0) {
 					ui_error("Picks must be > 0");
@@ -389,7 +396,8 @@ bool program_design(int start_view)
 				} else if (view < 0 &&
 					   spec_count >= MAX_BLOCKS) {
 					ui_error("Block limit reached");
-				} else if (design_total_picks() - stored + picks >
+				} else if (design_total_picks() - stored +
+					       picks >
 					   MAX_PICKS_TOTAL) {
 					snprintf(line, sizeof(line),
 						 "Over %d pick limit",
@@ -398,15 +406,16 @@ bool program_design(int start_view)
 				} else if (view >= 0) {
 					packed_block_set_box(&design_spec[view],
 							     (uint8_t)edit_box);
-					packed_block_set_picks(&design_spec[view],
-							       (uint16_t)picks);
+					packed_block_set_picks(
+					    &design_spec[view],
+					    (uint16_t)picks);
 					Serial.printf(
 					    "  updated Blk %2d : BOX %d x %d\n",
 					    view + 1, edit_box, picks);
 					if (view + 1 < spec_count) {
 						view++;
-						edit_box =
-						    packed_block_box(&design_spec[view]);
+						edit_box = packed_block_box(
+						    &design_spec[view]);
 						design_field_set(
 						    field,
 						    packed_block_picks(
@@ -440,8 +449,9 @@ bool program_design(int start_view)
 				const uint8_t end = design_field_end(field);
 
 				if (end > 0) {
-					/* Delete only the digit under the cursor;
-					 * the digits to its right close the gap. */
+					/* Delete only the digit under the
+					 * cursor; the digits to its right close
+					 * the gap. */
 					if (cursor >= end)
 						cursor = end - 1;
 					for (uint8_t i = cursor; i < 3; i++)

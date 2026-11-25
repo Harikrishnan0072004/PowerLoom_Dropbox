@@ -325,7 +325,6 @@ void design_service_pending(void)
 	if (!designPending)
 		return;
 
-	static PackedBlock blocks[MAX_BLOCKS];
 	int count = 0;
 	bool apply_source = false;
 	uint8_t source = DESIGN_SOURCE_USER;
@@ -334,10 +333,10 @@ void design_service_pending(void)
 		count = designPendingCount;
 		apply_source = designPendingIsSource;
 		source = designPendingSource;
-		for (int i = 0; i < count; i++)
-			blocks[i] = designPendingBlocks[i];
-		designPending = false;
-		designPendingIsSource = false;
+		if (apply_source || count <= 0) {
+			designPending = false;
+			designPendingIsSource = false;
+		}
 	}
 	DESIGN_UNLOCK();
 
@@ -350,6 +349,10 @@ void design_service_pending(void)
 		return;
 
 	if (!design_machine_idle()) {
+		DESIGN_LOCK();
+		designPending = false;
+		designPendingIsSource = false;
+		DESIGN_UNLOCK();
 		designLastState = DESIGN_UPDATE_DROPPED;
 		designLastStateMs = millis();
 		Serial.println(
@@ -362,8 +365,10 @@ void design_service_pending(void)
 
 	DESIGN_LOCK();
 	for (int i = 0; i < count; i++)
-		design_spec[i] = blocks[i];
+		design_spec[i] = designPendingBlocks[i];
 	spec_count = count;
+	designPending = false;
+	designPendingIsSource = false;
 	DESIGN_UNLOCK();
 
 	const bool saved = design_save_flash();

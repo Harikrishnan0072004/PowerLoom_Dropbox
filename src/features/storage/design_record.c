@@ -76,15 +76,14 @@ size_t design_record_pack(uint8_t *out, size_t max, const char *name,
 		memcpy(record.name, name, name_len);
 	for (int i = 0; i < count; i++) {
 		record.blocks[i].box_m1 = (uint16_t)(blocks[i].box - 1u);
-		record.blocks[i].picks_m1 =
-		    (uint16_t)(blocks[i].picks - 1u);
+		record.blocks[i].picks_m1 = (uint16_t)(blocks[i].picks - 1u);
 	}
 	record.crc = crc16_ccitt((const uint8_t *)&record,
 				 offsetof(PackedDesignRecord, crc));
 	memcpy(out, &record, sizeof record);
 	return sizeof record;
 }
-
+//(packs 1024 B + CRC)
 size_t design_record_pack_packed(uint8_t *out, size_t max, const char *name,
 				 const PackedBlock *blocks, int count)
 {
@@ -129,8 +128,9 @@ static uint16_t read_le16(const uint8_t *bytes)
 }
 
 static bool unpack_record(const uint8_t *in, size_t len, char *name,
-			 size_t name_cap, PatternBlock *plain_blocks,
-			 PackedBlock *packed_blocks, int max_blocks, int *count)
+			  size_t name_cap, PatternBlock *plain_blocks,
+			  PackedBlock *packed_blocks, int max_blocks,
+			  int *count)
 {
 	if (!in || (!plain_blocks && !packed_blocks) || !count ||
 	    len != sizeof(PackedDesignRecord))
@@ -149,8 +149,7 @@ static bool unpack_record(const uint8_t *in, size_t len, char *name,
 		return false;
 
 	size_t name_len = 0;
-	while (name_len < DESIGN_RECORD_NAME_MAX &&
-	       in[name_len] != 0) {
+	while (name_len < DESIGN_RECORD_NAME_MAX && in[name_len] != 0) {
 		if (in[name_len] < 0x20 || in[name_len] > 0x7E)
 			return false;
 		name_len++;
@@ -164,8 +163,9 @@ static bool unpack_record(const uint8_t *in, size_t len, char *name,
 	int total = 0;
 	for (int i = 0; i < stored_count; i++) {
 		PackedBlock block;
-		memcpy(&block, in + offsetof(PackedDesignRecord, blocks) +
-				       (size_t)i * sizeof block,
+		memcpy(&block,
+		       in + offsetof(PackedDesignRecord, blocks) +
+			   (size_t)i * sizeof block,
 		       sizeof block);
 		const uint16_t picks = packed_block_picks(&block);
 		if (picks > MAX_PICKS_PER_BLOCK)
@@ -181,15 +181,17 @@ static bool unpack_record(const uint8_t *in, size_t len, char *name,
 
 	for (int i = stored_count; i < MAX_BLOCKS; i++) {
 		PackedBlock block;
-		memcpy(&block, in + offsetof(PackedDesignRecord, blocks) +
-				       (size_t)i * sizeof block,
+		memcpy(&block,
+		       in + offsetof(PackedDesignRecord, blocks) +
+			   (size_t)i * sizeof block,
 		       sizeof block);
 		if (block.box_m1 != 0 || block.picks_m1 != 0)
 			return false;
 	}
 
 	if (name && name_cap) {
-		const size_t copy = name_len < name_cap - 1 ? name_len : name_cap - 1;
+		const size_t copy =
+		    name_len < name_cap - 1 ? name_len : name_cap - 1;
 		for (size_t i = 0; i < copy; i++)
 			name[i] = (char)in[i];
 		name[copy] = '\0';
