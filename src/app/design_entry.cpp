@@ -63,8 +63,24 @@ static void design_row_fill(LcdDesignRow *row, int block, int box,
 }
 
 /* The operator can walk away with the working line still open; after this
- * much idle time the blocks entered so far are saved as if OK was pressed. */
+ * much idle time an empty new design cancels back to the menu, while a
+ * completed design auto-saves (unless the active line stops at box-only). */
 #define DESIGN_ENTRY_TIMEOUT_MS 120000UL
+
+/** Restore the previous design and show the cancelled banner. */
+static void design_entry_cancel(const PackedBlock *previous_spec,
+				int previous_count, bool timed_out)
+{
+	spec_count = previous_count;
+	for (int i = 0; i < spec_count; i++)
+		design_spec[i] = previous_spec[i];
+	lcd_cursor_hide();
+	Serial.println(
+	    timed_out ? "[PROGRAM MODE] idle 2 min (empty) -- cancelled"
+		      : "[PROGRAM MODE] cancelled -- previous design kept");
+	lcd_show_design_cancelled(timed_out);
+	delay(1500);
+}
 
 /** Collect a replacement pattern from the operator and save it.
  *  Returns false when the operator cancelled; the design is unchanged. */
@@ -169,12 +185,30 @@ bool program_design(int start_view)
 		if (k == 0) {
 			if ((uint32_t)(millis() - lastKeyMs) >=
 			    DESIGN_ENTRY_TIMEOUT_MS) {
+				const int picks = design_field_value(field);
+				const bool pending_box_only =
+				    view >= 0 && pending_box != 0 &&
+				    design_field_value(pending) == 0;
+				const bool box_only =
+				    ((view < 0 ? new_box != 0 : true) &&
+				     picks == 0) ||
+				    pending_box_only;
+
+				if (spec_count == 0 && new_box == 0 &&
+				    picks == 0) {
+					design_entry_cancel(previous_spec,
+							    previous_count,
+							    true);
+					return false;
+				}
+				if (box_only) {
+					delay(1);
+					continue;
+				}
 				/* Keep the block still on screen if it is
 				 * valid, then leave through the normal save
 				 * path. */
 				if (!box_focus) {
-					const int picks =
-					    design_field_value(field);
 					const int stored =
 					    view >= 0 ? packed_block_picks(
 							    &design_spec[view])
@@ -281,6 +315,12 @@ bool program_design(int start_view)
 					box_focus = false;
 					cursor = 0;
 					dirty = true;
+				} else if (new_box != 0) {
+					if (design_field_value(field) == 0)
+						ui_error("Picks must be > 0");
+					box_focus = false;
+					cursor = 0;
+					dirty = true;
 				} else if (spec_count == 0) {
 					ui_error("EMPTY - add a block");
 					dirty = true;
@@ -311,9 +351,11 @@ bool program_design(int start_view)
 					dirty = true;
 				}
 			} else if (k == 'R') {
-				box_focus = false;
-				cursor = 0;
-				dirty = true;
+				if (view >= 0 || new_box != 0) {
+					box_focus = false;
+					cursor = 0;
+					dirty = true;
+				}
 			} else if (k == '*') {
 				if (view >= 0) {
 					view = -1;
@@ -322,16 +364,12 @@ bool program_design(int start_view)
 					box_focus = pending_focus;
 					for (int i = 0; i < 4; i++)
 						field[i] = pending[i];
+				} else if (new_box != 0) {
+					new_box = 0;
 				} else {
-					spec_count = previous_count;
-					for (int i = 0; i < spec_count; i++)
-						design_spec[i] =
-						    previous_spec[i];
-					Serial.println(
-					    "[PROGRAM MODE] cancelled -- "
-					    "previous design kept");
-					lcd_show_design_cancelled();
-					delay(900);
+					design_entry_cancel(previous_spec,
+							    previous_count,
+							    false);
 					return false;
 				}
 				dirty = true;
@@ -341,9 +379,13 @@ bool program_design(int start_view)
 			}
 		} else {
 			if (k >= '0' && k <= '9') {
-				field[cursor] = k;
-				if (cursor < 3)
-					cursor++;
+				if (k == '0' && cursor == 0) {
+					ui_error("Picks must be > 0");
+				} else {
+					field[cursor] = k;
+					if (cursor < 3)
+						cursor++;
+				}
 				dirty = true;
 			} else if (k == 'L') {
 				if (cursor > 0)
@@ -386,7 +428,10 @@ bool program_design(int start_view)
 					? packed_block_picks(&design_spec[view])
 					: 0;
 
-				if (picks == 0) {
+				if (view < 0 && (new_box < 1 || new_box > 4)) {
+					ui_error("BOX must be 1-4");
+					box_focus = true;
+				} else if (picks == 0) {
 					ui_error("Picks must be > 0");
 				} else if (picks > MAX_PICKS_PER_BLOCK) {
 					snprintf(line, sizeof(line),
@@ -481,7 +526,7 @@ bool program_design(int start_view)
 	lcd_show_design_loaded(spec_count, design_total_picks());
 	if (!saved)
 		ui_error("FLASH SAVE FAILED");
-	delay(1500);
+	delay(2000);
 	return true;
 }
 

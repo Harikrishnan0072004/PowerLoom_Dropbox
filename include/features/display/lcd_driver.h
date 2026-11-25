@@ -67,14 +67,14 @@ void lcd_show_status_line(const char *msg);
 /** Hide the cursor and show an operator input error message. */
 void lcd_show_error(const char *msg);
 #if !DROPBOX_LCD_16X2
-/** Draw the static four-row operator menu; ota_available selects the
- *  third item text. The 16x2 panel uses the lcd_menu_select() popup. */
-void lcd_show_menu(bool ota_available);
+/** Draw the static four-row operator menu. The 16x2 panel uses the
+ *  lcd_menu_select() popup. */
+void lcd_show_menu(void);
 #endif
 /** Draw the confirmation shown after a design is stored. */
 void lcd_show_design_loaded(int blocks, int picks);
 /** Draw the confirmation shown after program mode is cancelled. */
-void lcd_show_design_cancelled(void);
+void lcd_show_design_cancelled(bool timed_out);
 /** Draw one two-block page of the active design; a NULL block is blank. */
 void lcd_show_design_page(const PackedBlock *block1, int number1,
 			  const PackedBlock *block2, int number2);
@@ -127,12 +127,12 @@ inline void lcd_show_status_line(const char *) {}
 inline void lcd_show_error(const char *) {}
 #if !DROPBOX_LCD_16X2
 /** Ignore menu rendering when LCD support is disabled. */
-inline void lcd_show_menu(bool) {}
+inline void lcd_show_menu(void) {}
 #endif
 /** Ignore design confirmation when LCD support is disabled. */
 inline void lcd_show_design_loaded(int, int) {}
 /** Ignore the cancel confirmation when LCD support is disabled. */
-inline void lcd_show_design_cancelled(void) {}
+inline void lcd_show_design_cancelled(bool) {}
 /** Ignore design paging when LCD support is disabled. */
 inline void lcd_show_design_page(const PackedBlock *, int,
 				 const PackedBlock *, int) {}

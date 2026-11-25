@@ -448,7 +448,7 @@ void run_menu()
 		char k = (char)('1' + choice);
 #else
 		if (dirty) {
-			lcd_show_menu(DROPBOX_FEATURE_OTA);
+			lcd_show_menu();
 			dirty = false;
 		}
 
@@ -491,40 +491,6 @@ void run_menu()
 			update_outputs(current_pick_index);
 			dirty = true;
 			continue;
-		} else if (k == '3') {
-#if DROPBOX_FEATURE_OTA
-			lcd_show_ota_screen(LCD_OTA_CONFIRM);
-			char confirm = keypad_wait_key();
-			if (confirm == 'A') {
-				coil_release_active();
-#if defined(ARDUINO_ARCH_ESP32)
-				Serial.printf("[OTA] heap free: %u, psram "
-					      "free: %u (before portal)\n",
-					      (unsigned)ESP.getFreeHeap(),
-					      (unsigned)ESP.getFreePsram());
-#endif
-				lcd_show_ota_screen(LCD_OTA_PORTAL_STARTING);
-				if (!wifi_portal_start()) {
-					Serial.println(
-					    "[Wi-Fi] Could not start the setup "
-					    "portal task");
-					lcd_show_ota_screen(
-					    LCD_OTA_PORTAL_FAILED);
-					keypad_wait_key();
-				} else {
-					vTaskDelay(pdMS_TO_TICKS(3000));
-					lcd_show_ota_screen(
-					    LCD_OTA_PORTAL_STARTED);
-					keypad_wait_key();
-				}
-				dirty = true;
-			} else {
-				dirty = true;
-			}
-#else
-			ui_error("Coming soon");
-			dirty = true;
-#endif
 		}
 		if (k == 0)
 			delay(1);

@@ -1,4 +1,6 @@
 #include "../../../include/features/service/service_mode.h"
+#include "../../../include/features/coils/coil_handling.h"
+#include "../../../include/features/connectivity/wifi_portal.h"
 #include "../../../include/features/service/design_source.h"
 #include "../../../include/features/storage/service_settings.h"
 #include "../../../include/features/display/lcd_driver.h"
@@ -114,13 +116,23 @@ static void svc_draw_menu(void)
 	const char *source = svc_source_label(label, sizeof label);
 #if DROPBOX_LCD_16X2
 	lcd_print_line(0, "1 PIN  2 Design");
-	lcd_print_line(1, source);
+	char line[20];
+#if DROPBOX_FEATURE_OTA
+	snprintf(line, sizeof line, "%-8s 3 OTA", source);
+#else
+	snprintf(line, sizeof line, "%s", source);
+#endif
+	lcd_print_line(1, line);
 #else
 	lcd_print_line(0, "1 Change PIN");
 	char line[24];
 	snprintf(line, sizeof line, "2 Design: %s", source);
 	lcd_print_line(1, line);
-	lcd_print_line(2, "");
+#if DROPBOX_FEATURE_OTA
+	lcd_print_line(2, "3 OTA update");
+#else
+	lcd_print_line(2, "3 (soon)");
+#endif
 	lcd_print_line(3, "");
 #endif
 }
@@ -222,6 +234,31 @@ static void svc_switch_source(void)
 						  : SVC_TICK " USER DESIGN");
 }
 
+static void svc_ota_update(void)
+{
+#if DROPBOX_FEATURE_OTA
+	lcd_show_ota_screen(LCD_OTA_CONFIRM);
+	if (keypad_wait_key() != 'A')
+		return;
+
+	coil_release_active();
+	platform_log_line("[OTA] starting portal from service mode");
+	lcd_show_ota_screen(LCD_OTA_PORTAL_STARTING);
+	if (!wifi_portal_start()) {
+		platform_log_line(
+		    "[Wi-Fi] Could not start the setup portal task");
+		lcd_show_ota_screen(LCD_OTA_PORTAL_FAILED);
+		keypad_wait_key();
+		return;
+	}
+	platform_delay(3000);
+	lcd_show_ota_screen(LCD_OTA_PORTAL_STARTED);
+	keypad_wait_key();
+#else
+	svc_notice("Coming soon");
+#endif
+}
+
 static void svc_menu(void)
 {
 	for (;;) {
@@ -236,6 +273,8 @@ static void svc_menu(void)
 			svc_change_pin();
 		} else if (k == '2') {
 			svc_switch_source();
+		} else if (k == '3') {
+			svc_ota_update();
 		}
 	}
 }

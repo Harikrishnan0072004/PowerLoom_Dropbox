@@ -53,11 +53,11 @@ static void lcd_set_cursor(uint8_t col, uint8_t row)
 }
 
 /* 5x8 check-mark pattern; written to CGRAM slot 1 in lcd_init(). */
-static const uint8_t lcd_glyph_tick[8] = {
-    0x00, 0x01, 0x03, 0x16, 0x1C, 0x08, 0x00, 0x00};
+static const uint8_t lcd_glyph_tick[8] = {0x00, 0x01, 0x03, 0x16,
+					  0x1C, 0x08, 0x00, 0x00};
 /* 5x8 cross pattern; written to CGRAM slot 2 in lcd_init(). */
-static const uint8_t lcd_glyph_cross[8] = {
-    0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x00, 0x00};
+static const uint8_t lcd_glyph_cross[8] = {0x00, 0x11, 0x0A, 0x04,
+					   0x0A, 0x11, 0x00, 0x00};
 
 void lcd_clear(void)
 {
@@ -94,9 +94,9 @@ void lcd_init(void)
 	lcd_write_nibble(0x02, false);
 	platform_delay_us(150);
 
-	lcd_command(0x28);  // 4-bit, 2-line, 5x8 font
-	lcd_command(0x0C);  // Display ON, cursor OFF
-	lcd_command(0x06);  // Entry mode
+	lcd_command(0x28); // 4-bit, 2-line, 5x8 font
+	lcd_command(0x0C); // Display ON, cursor OFF
+	lcd_command(0x06); // Entry mode
 
 	/* Check-mark glyph into CGRAM slot 1; '\x01' then renders a tick. */
 	lcd_command(0x40 | (1u << 3));
@@ -113,7 +113,7 @@ void lcd_init(void)
 
 void lcd_backlight_set(bool on)
 {
-	(void)on;  /* Backlight is wired to the module's own A/K pins. */
+	(void)on; /* Backlight is wired to the module's own A/K pins. */
 }
 
 void lcd_print_line(uint8_t row, const char *text)
@@ -188,8 +188,7 @@ void lcd_show_status(int pattern_index, bool running)
 		return;
 	}
 
-	snprintf(left, sizeof(left), "B:%d(%d/%d)",
-		 box, set_pos, set_len);
+	snprintf(left, sizeof(left), "B:%d(%d/%d)", box, set_pos, set_len);
 	compose_row(line, left, running ? "R" : "S");
 	lcd_print_line(0, line);
 
@@ -286,10 +285,11 @@ void lcd_show_design_loaded(int blocks, int picks)
 	lcd_print_line(1, line);
 }
 
-void lcd_show_design_cancelled(void)
+void lcd_show_design_cancelled(bool timed_out)
 {
 	lcd_print_line(0, "CANCELLED");
-	lcd_print_line(1, "Previous design kept");
+	lcd_print_line(1,
+		       timed_out ? "Timeout cancel" : "Previous design kept");
 }
 
 void lcd_show_design_page(const PackedBlock *block1, int number1,
@@ -298,7 +298,7 @@ void lcd_show_design_page(const PackedBlock *block1, int number1,
 	char line[LCD_COLS + 1];
 
 	if (block1 != NULL) {
-		snprintf(line, sizeof(line), "S%d BOX%d X %3d", number1,
+		snprintf(line, sizeof(line), "S%d BOX%d - %d", number1,
 			 packed_block_box(block1),
 			 (int)packed_block_picks(block1));
 		lcd_print_line(0, line);
@@ -307,7 +307,7 @@ void lcd_show_design_page(const PackedBlock *block1, int number1,
 	}
 
 	if (block2 != NULL) {
-		snprintf(line, sizeof(line), "S%d BOX%d X %3d", number2,
+		snprintf(line, sizeof(line), "S%d BOX%d - %d", number2,
 			 packed_block_box(block2),
 			 (int)packed_block_picks(block2));
 		lcd_print_line(1, line);
@@ -373,12 +373,12 @@ void lcd_show_popup(const char *title, const char *detail)
 void lcd_cursor_show(uint8_t col, uint8_t row)
 {
 	lcd_set_cursor(col, row);
-	lcd_command(0x0F);  // Display ON, cursor ON, blink ON
+	lcd_command(0x0F); // Display ON, cursor ON, blink ON
 }
 
 void lcd_cursor_hide(void)
 {
-	lcd_command(0x0C);  // Display ON, cursor OFF
+	lcd_command(0x0C); // Display ON, cursor OFF
 }
 
 static void lcd16_design_line(uint8_t row, const LcdDesignRow *r)
@@ -397,9 +397,9 @@ static void lcd16_design_line(uint8_t row, const LcdDesignRow *r)
 	lcd_print_line(row, line);
 }
 
-void lcd_show_design_rows(const LcdDesignRow *above,
-			  const LcdDesignRow *below, uint8_t cursor_line,
-			  bool cursor_on_box, uint8_t cursor_index)
+void lcd_show_design_rows(const LcdDesignRow *above, const LcdDesignRow *below,
+			  uint8_t cursor_line, bool cursor_on_box,
+			  uint8_t cursor_index)
 {
 	lcd16_design_line(0, above);
 	lcd16_design_line(1, below);
@@ -422,21 +422,15 @@ void lcd_show_design_rows(const LcdDesignRow *above,
 	}
 }
 
-#define LCD16_MENU_ITEMS 3
+#define LCD16_MENU_ITEMS 2
 
 static const char *lcd_menu_label(int item)
 {
 	switch (item) {
 	case 0:
 		return "1 Design view";
-	case 1:
-		return "2 New design";
 	default:
-#if DROPBOX_FEATURE_OTA
-		return "3 OTA update";
-#else
-		return "3 (soon)";
-#endif
+		return "2 New design";
 	}
 }
 
