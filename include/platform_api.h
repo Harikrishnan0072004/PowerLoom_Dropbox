@@ -19,7 +19,6 @@ bool platform_digital_read(uint8_t pin);
 void platform_digital_write(uint8_t pin, bool high);
 
 bool board_init_gpio(void);
-void board_rs485_idle(void);
 bool board_i2c_init(void);
 bool board_storage_init(size_t bytes);
 void board_storage_read(size_t address, void *data, size_t length);

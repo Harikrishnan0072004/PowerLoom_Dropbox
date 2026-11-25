@@ -764,8 +764,6 @@ static const char *reset_reason_name(esp_reset_reason_t reason)
 /** Initialize the selected board, interfaces, design, and run position. */
 void setup()
 {
-	board_rs485_idle();
-
 	Serial.begin(115200);
 	delay(2000);
 
@@ -800,10 +798,6 @@ void setup()
 	    (unsigned)(ESP.getFlashChipSize() / 1024),
 	    run_slot ? run_slot->label : "?",
 	    run_slot ? (unsigned)run_slot->address : 0u);
-#endif
-#if defined(RS485_TX_PIN) && defined(RS485_RX_PIN)
-	Serial.printf("[RS485] TX=%d held at 0, RX=%d input\n", RS485_TX_PIN,
-		      RS485_RX_PIN);
 #endif
 
 	// uint32_t t0 = millis();

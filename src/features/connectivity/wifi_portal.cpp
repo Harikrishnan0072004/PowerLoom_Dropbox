@@ -863,7 +863,7 @@ static void handle_link()
 {
 	String json = "{";
 	json += "\"mode\":0,";
-	json += "\"active\":\"RS485\",";
+	json += "\"active\":\"Wi-Fi\",";
 	json += "\"linked\":true,";
 	json += "\"main_board_joined\":false,";
 	json += "\"mainboard_rssi\":-127,";
