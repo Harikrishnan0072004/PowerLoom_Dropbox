@@ -192,6 +192,24 @@ bool last_switch_state     = true;
 int  virtual_crank_angle   = 0;
 bool pick_incremented_flag = false;
 
+volatile int encoder_irq_state = 0;
+
+void hightolow() {
+  encoder_irq_state = 1;
+}
+
+void lowtohigh() {
+  encoder_irq_state = 0;
+}
+
+void encoder_isr() {
+  if (digitalRead(ENCODER_SWITCH) == LOW) {
+    hightolow();
+  } else {
+    lowtohigh();
+  }
+}
+
 /* Was a local in main(). Now file scope, because setup() computes it
  * and loop() uses it, and they are separate functions. */
 uint32_t ms_per_degree  = 3;
@@ -1074,6 +1092,8 @@ void setup() {
   pinMode(LED_B, OUTPUT);
   pinMode(ENCODER_SWITCH, INPUT_PULLUP);
   pinMode(SAFETY_SWITCH,  INPUT_PULLUP);
+  encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? 1 : 0;
+  attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
 
   bcd_init();
   lcd_init();
@@ -1178,6 +1198,8 @@ void loop() {
 #endif
   /* ========================= STATE: RUN ============================ */
   case ST_RUN: {
+    Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
+
     char k = keypad_get_key_repeat();      // repeat ON -- A/B can be held to jog while running
     if (k == '#') {
       /* BLOCKING -- loop() never reaches the pick-advance check below
@@ -1237,6 +1259,8 @@ void loop() {
     }
 #else
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
+    Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
+
     bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
     if (last_switch_state == true && cur == false) {
  
