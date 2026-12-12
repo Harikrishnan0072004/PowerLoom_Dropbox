@@ -124,6 +124,7 @@ const char KEYMAP[KP_ROWS][KP_COLS] = {
   {'9', '0', '*', 'L'}, 
   {'B', 'R', '#', 'A'}   
 };
+#define LOOM_STOP_TIMEOUT_MS 2000
 /* ============================ RUNTIME CFG =========================== */
 #define ENABLE_AUTO_SIMULATION 0
 #define SIMULATION_RPM         60
@@ -193,7 +194,8 @@ int  virtual_crank_angle   = 0;
 bool pick_incremented_flag = false;
 
 volatile int encoder_irq_state = 0;
-
+volatile bool loom_running = false;
+volatile uint32_t last_encoder_edge_ms = 0;
 void hightolow() {
   encoder_irq_state = 1;
 }
@@ -203,6 +205,8 @@ void lowtohigh() {
 }
 
 void encoder_isr() {
+  last_encoder_edge_ms = millis();
+  loom_running = true;
   if (digitalRead(ENCODER_SWITCH) == LOW) {
     hightolow();
   } else {
@@ -1199,9 +1203,18 @@ void loop() {
   /* ========================= STATE: RUN ============================ */
   case ST_RUN: {
     Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
-
-    char k = keypad_get_key_repeat();      // repeat ON -- A/B can be held to jog while running
-    if (k == '#') {
+   
+          if (loom_running) {
+        uint32_t now = millis();
+        noInterrupts();
+        if ((int32_t)(now - last_encoder_edge_ms) >= LOOM_STOP_TIMEOUT_MS) {
+          loom_running = false;
+        }
+        interrupts();
+      }
+      char k = !loom_running ? keypad_get_key_repeat() : 0;
+    
+      if (k == '#') {
       /* BLOCKING -- loop() never reaches the pick-advance check below
        * while run_menu() is open (see the comment above it). Reset the
        * crank/switch state on return so resuming doesn't eat or double
