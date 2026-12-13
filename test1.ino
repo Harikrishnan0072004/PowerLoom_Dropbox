@@ -190,7 +190,7 @@ int total_picks = 0;
 int  current_pick_index    = 0;
 long picks_woven           = 0;
 
-bool last_switch_state     = true;
+volatile bool last_switch_state     = true;
 int  virtual_crank_angle   = 0;
 bool pick_incremented_flag = false;
 
@@ -1275,7 +1275,7 @@ void loop() {
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
    // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
 
-    bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
+   volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
     if (last_switch_state == true && cur == false) {
  
       //delay(30);                                  // crude debounce
@@ -1296,8 +1296,8 @@ void loop() {
         if (block_complete) {
         Serial.printf("box change\n");
           int next_box = SHUTTLE_PATTERN[current_pick_index];
-          coil_release(LED_A);
-          coil_release(LED_B);
+          // coil_release(LED_A);
+          // coil_release(LED_B);
           if (next_box != completed_box)
             coil_apply_transition(completed_box, next_box);
         }
