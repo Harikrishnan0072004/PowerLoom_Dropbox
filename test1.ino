@@ -125,6 +125,7 @@ const char KEYMAP[KP_ROWS][KP_COLS] = {
   {'B', 'R', '#', 'A'}   
 };
 #define LOOM_STOP_TIMEOUT_MS 2000
+#define TIMEOUT 60000
 /* ============================ RUNTIME CFG =========================== */
 #define ENABLE_AUTO_SIMULATION 0
 #define SIMULATION_RPM         60
@@ -482,11 +483,11 @@ char keypad_read(bool allow_repeat) {
 char keypad_get_key()        { return keypad_read(false); }  // menus, data entry
 char keypad_get_key_repeat() { return keypad_read(true);  }  // jogging
 
-char keypad_wait_key() {
-  char k;
-  while ((k = keypad_get_key()) == 0) { /* spin */ }
-  return k;
-}
+// char keypad_wait_key() {
+//   char k;
+//   while ((k = keypad_get_key()) == 0) { /* spin */ }
+//   return k;
+// }
 
 /* ========================= DESIGN HANDLING ========================== */
 void design_load_default() {
@@ -913,8 +914,8 @@ void design_view() {
 
 void run_menu() {
   bool dirty = true;
-
-  while (true) {
+  uint32_t t0 = millis();
+  while ( !loom_running && ((millis() - t0) < TIMEOUT)) { 
     if (dirty) {
       lcd_print_line(0, "-- MENU --");
       lcd_print_line(1, "1 Current design");
@@ -1202,9 +1203,9 @@ void loop() {
 #endif
   /* ========================= STATE: RUN ============================ */
   case ST_RUN: {
-    Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
+   // Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
    
-          if (loom_running) {
+        if (loom_running) {
         uint32_t now = millis();
         noInterrupts();
         if ((int32_t)(now - last_encoder_edge_ms) >= LOOM_STOP_TIMEOUT_MS) {
@@ -1272,7 +1273,7 @@ void loop() {
     }
 #else
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
-    Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
+   // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
 
     bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
     if (last_switch_state == true && cur == false) {
