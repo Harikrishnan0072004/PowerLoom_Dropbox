@@ -129,19 +129,19 @@ const char KEYMAP[KP_ROWS][KP_COLS] = {
 
 
 /* ============================ DESIGN DATA =========================== */
-#define MAX_BLOCKS          100
-#define MAX_PICKS_TOTAL    512
-#define MAX_PICKS_PER_BLOCK 999
+#define MAX_BLOCKS          500
+#define MAX_PICKS_TOTAL    40000   // 40,000 x 4 = ~156 KB (safe on 264 KB Pico)
+#define MAX_PICKS_PER_BLOCK 9999
 
-struct PatternBlock {   //structure stores one block
-  int box;   
-  int picks;
+struct PatternBlock {   //bitfield for 2 bit box and 14 bit for picks 
+  uint16_t box   : 2;
+  uint16_t picks : 14;
 };
 
 /* EEPROM on the Pico is emulated in flash. Store one complete design with
  * a signature and checksum so a first boot or interrupted write is safe. */
 #define DESIGN_STORAGE_MAGIC   0x544C5431UL
-#define DESIGN_STORAGE_VERSION 1
+#define DESIGN_STORAGE_VERSION 2
 
 struct DesignStorage {
   uint32_t magic;
@@ -168,17 +168,18 @@ struct RunStateRecord {
 };
 
 const PatternBlock DEFAULT_SPEC[] = {
-  {1, 80}, {2, 4}, {1, 4}, {2, 2}, {3, 30}, {2, 2},{4,10},
-  {1, 2},  {2, 2}, {3, 30}, {2, 2}, {1, 4},  {2, 4},{4, 20}
-};
+  {0, 2}, {1, 2}, {2, 2}, {3, 2}, {2, 2}, {1, 2} };
 const int DEFAULT_SPEC_COUNT = sizeof(DEFAULT_SPEC) / sizeof(DEFAULT_SPEC[0]); //number of element
 
 PatternBlock design_spec[MAX_BLOCKS];
 int spec_count = 0;
-
-int SHUTTLE_PATTERN[MAX_PICKS_TOTAL];
-int SHUTTLE_SET_POS[MAX_PICKS_TOTAL];
-int SHUTTLE_SET_LEN[MAX_PICKS_TOTAL];
+struct PickEntry {
+  uint32_t box     : 3;   // 1..4
+  uint32_t set_pos : 14;  // 1..9999
+  uint32_t set_len : 14;  // 1..9999
+  uint32_t _reserved : 1;
+};
+PickEntry SHUTTLE_PICKS[MAX_PICKS_TOTAL];
 int total_picks = 0;
 
 /* TWO counters, TWO different jobs:
@@ -538,9 +539,8 @@ bool design_load_flash() {
 
   int total = 0;
   for (int i = 0; i < stored.count; i++) {
-    if (stored.blocks[i].box < 1 || stored.blocks[i].box > 4 ||
-        stored.blocks[i].picks <= 0 ||
-        stored.blocks[i].picks > MAX_PICKS_PER_BLOCK) {
+ if (stored.blocks[i].picks == 0 ||
+    stored.blocks[i].picks > MAX_PICKS_PER_BLOCK) {
       return false;
     }
     total += stored.blocks[i].picks;
@@ -564,9 +564,10 @@ bool decompress_pattern() {
   for (int i = 0; i < spec_count; i++) {
     for (int p = 0; p < design_spec[i].picks; p++) {
       if (index >= MAX_PICKS_TOTAL) { total_picks = index; return false; }
-      SHUTTLE_PATTERN[index] = design_spec[i].box;
-      SHUTTLE_SET_POS[index] = p + 1;
-      SHUTTLE_SET_LEN[index] = design_spec[i].picks;
+      SHUTTLE_PICKS[index].box     = design_spec[i].box + 1;
+      SHUTTLE_PICKS[index].set_pos = p + 1;
+      SHUTTLE_PICKS[index].set_len = design_spec[i].picks;
+      SHUTTLE_PICKS[index]._reserved = 0;
       index++;
     }
   }
@@ -593,8 +594,8 @@ void design_print_serial() {
                 spec_count, design_total_picks());
   for (int i = 0; i < spec_count; i++)
     Serial.printf("  Blk %2d : BOX %d x %3d picks  (%s)\n",
-                  i + 1, design_spec[i].box, design_spec[i].picks,
-                  box_label(design_spec[i].box));
+                  i + 1, design_spec[i].box + 1, design_spec[i].picks,
+                  box_label(design_spec[i].box + 1 ));
   Serial.println("-----------------------------------");
 }
 
@@ -820,7 +821,7 @@ void program_design() {
       if (k >= '0' && k <= '9') {
         int next = picks * 10 + (k - '0');
         if (next <= MAX_PICKS_PER_BLOCK) { picks = next; dirty = true; }
-        else { ui_error("Max 999 picks"); dirty = true; }
+        else { ui_error("Max 9999 picks"); dirty = true; }
       }
       else if (k == '#') {
         if (picks == 0) {
@@ -831,7 +832,7 @@ void program_design() {
           snprintf(line, sizeof(line), "Over %d pick limit", MAX_PICKS_TOTAL);
           ui_error(line);
         } else {
-          design_spec[spec_count].box   = box;
+          design_spec[spec_count].box   = box - 1;
           design_spec[spec_count].picks = picks;
           spec_count++;
           Serial.printf("  stored Blk %2d : BOX %d x %d\n", spec_count, box, picks);
@@ -879,7 +880,7 @@ void design_view() {
       int first = page * 2;
       if (first < spec_count) {
         snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 1,
-                 design_spec[first].box, design_spec[first].picks);
+                 design_spec[first].box + 1 , design_spec[first].picks);
         lcd_print_line(1, line);
       } else {
         lcd_print_line(1, "");
@@ -887,13 +888,13 @@ void design_view() {
 
       if (first + 1 < spec_count) {
         snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 2,
-                 design_spec[first + 1].box, design_spec[first + 1].picks);
+                 design_spec[first + 1].box + 1, design_spec[first + 1].picks);
         lcd_print_line(2, line);
       } else {
         lcd_print_line(2, "");
       }
 
-      snprintf(line, sizeof(line), "Pg %d/%d  B<< A>> *Back",
+      snprintf(line, sizeof(line), "Pg %d/%d  B< A> *Back",
                page + 1, page_count);
       lcd_print_line(3, line);
       dirty = false;
@@ -951,7 +952,7 @@ void run_menu() {
 /* ============================ RUN OUTPUTS =========================== */
 void lcd_show_status(int pattern_index) {
   char line[LCD_COLS + 1];
-  int box = SHUTTLE_PATTERN[pattern_index];
+  int box = SHUTTLE_PICKS[pattern_index].box;
 
   /* Top-right corner: "R*" -- always running here, ST_JAM has its own
    * screen (lcd_show_jam()), so reaching this function means RUN. */
@@ -961,7 +962,7 @@ void lcd_show_status(int pattern_index) {
   lcd_print_line(0, line);
 
   snprintf(line, sizeof(line), "SET  %3d/%-3d",
-           SHUTTLE_SET_POS[pattern_index], SHUTTLE_SET_LEN[pattern_index]);
+           SHUTTLE_PICKS[pattern_index].set_pos, SHUTTLE_PICKS[pattern_index].set_len);
   lcd_print_line(1, line);
 
   snprintf(line, sizeof(line), "PICK %3d/%-3d",
@@ -974,10 +975,10 @@ void lcd_show_status(int pattern_index) {
    * 1 lands exactly on the first pick of the next block. wrap_pick()
    * handles the case where the current block is the design's last --
    * "next" is then the first block of the design repeating. */
-  int remaining_in_block = SHUTTLE_SET_LEN[pattern_index] - SHUTTLE_SET_POS[pattern_index];
+  int remaining_in_block = SHUTTLE_PICKS[pattern_index].set_len - SHUTTLE_PICKS[pattern_index].set_pos;
   int next_index = wrap_pick(pattern_index + remaining_in_block + 1);
-  int next_box   = SHUTTLE_PATTERN[next_index];
-  int next_len   = SHUTTLE_SET_LEN[next_index];
+  int next_box   = SHUTTLE_PICKS[next_index].box;
+  int next_len   = SHUTTLE_PICKS[next_index].set_len;
   snprintf(line, sizeof(line), "NEXT BOX %d : %d", next_box, next_len);
   lcd_print_line(3, line);
 }
@@ -1008,20 +1009,34 @@ void coil_apply_transition(int from_box, int to_box) {
   int lo = from_box < to_box ? from_box : to_box;
   int hi = from_box < to_box ? to_box   : from_box;
 
-  bool pulse_a, pulse_b;
-  if (lo == 1 && hi == 2) { 
+  bool pulse_a = false, pulse_b = false;
+  if (lo == 1 && hi == 2)
+ {
     pulse_a = true;  
-    pulse_b = false; 
+  //  pulse_b = false;
+  }
+  else if (lo == 1 && hi == 3)
+  {
+    pulse_b = true;
   }
   else if (lo == 2 && hi == 3) 
-  { 
+  {
     pulse_a = true;  
     pulse_b = true;  
   }
   else if (lo == 3 && hi == 4) 
-  { 
-    pulse_a = false; 
-    pulse_b = true;  
+  {
+    pulse_a = true;
+    //pulse_b = true;
+  }
+  else if  ( lo == 2 && hi == 4 )
+  {
+    pulse_b = true;
+  }
+  else if (lo == 1 && hi == 4)
+  {
+    pulse_a = true;
+    pulse_b = true;
   }
   else
   { 
@@ -1041,7 +1056,7 @@ void coil_apply_transition(int from_box, int to_box) {
 }
 
 void update_outputs(int pattern_index) {
-  int box_number = SHUTTLE_PATTERN[pattern_index];
+  int box_number =  SHUTTLE_PICKS[pattern_index].box;
   display_box_number(box_number);
 
   lcd_show_status(pattern_index);
@@ -1067,7 +1082,7 @@ void jog_pick(int delta) {
   Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
                 delta < 0 ? "BACK" : "FWD ",
                 current_pick_index + 1, total_picks,
-                SHUTTLE_PATTERN[current_pick_index]);
+                SHUTTLE_PICKS[current_pick_index].box);
 
   update_outputs(current_pick_index);
 }
@@ -1231,9 +1246,9 @@ if (last_switch_state == true && cur == false) {
   if (digitalRead(ENCODER_SWITCH) == LOW) {
         Serial.printf(" High to low\n");
         int completed_index = current_pick_index;
-        int completed_box = SHUTTLE_PATTERN[completed_index];
+        int completed_box = SHUTTLE_PICKS[completed_index].box;
         bool block_complete =
-            SHUTTLE_SET_POS[completed_index] == SHUTTLE_SET_LEN[completed_index];
+            SHUTTLE_PICKS[completed_index].set_pos == SHUTTLE_PICKS[completed_index].set_len;
 
         current_pick_index = wrap_pick(current_pick_index + 1);
         picks_woven++;
@@ -1242,7 +1257,7 @@ if (last_switch_state == true && cur == false) {
                       current_pick_index + 1, total_picks);
       if (block_complete) {
         Serial.printf("box change\n");
-          int next_box = SHUTTLE_PATTERN[current_pick_index];
+          int next_box = SHUTTLE_PICKS[current_pick_index].box;
           // coil_release(LED_A);
           // coil_release(LED_B);
       if (next_box != completed_box)
