@@ -190,7 +190,7 @@ int  current_pick_index    = 0;
 long picks_woven           = 0;
 
 volatile bool last_switch_state     = true;
-
+bool last_safety_state = true;
 
 volatile int encoder_irq_state = 0;
 volatile bool loom_running = false;
@@ -1148,6 +1148,7 @@ void setup() {
 
   machine_state          = ST_RUN;
   last_switch_state       = digitalRead(ENCODER_SWITCH);
+  last_safety_state       = (digitalRead(SAFETY_SWITCH) == HIGH);
   mark_run_state_dirty();
   update_outputs(current_pick_index);
 
@@ -1223,6 +1224,7 @@ void loop() {
         coil_release(LED_B);
       }
       last_switch_state     = digitalRead(ENCODER_SWITCH);
+      last_safety_state     = (digitalRead(SAFETY_SWITCH) == HIGH);
       Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
                     current_pick_index + 1);
       update_outputs(current_pick_index);
@@ -1239,7 +1241,12 @@ void loop() {
     }
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
    // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
-
+        /* --- SAFETY SWITCH (GP19 / SEN_1): falling edge -> 1 pick back --- */
+    bool safety_cur = (digitalRead(SAFETY_SWITCH) == HIGH);
+    if (last_safety_state && !safety_cur) {
+      jog_pick(-1);
+    }
+    last_safety_state = safety_cur;
     volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
 if (last_switch_state == true && cur == false) {
         //delay(30);                                  // crude debounce
