@@ -1039,13 +1039,13 @@ void coil_apply_transition(int from_box, int to_box) {
 
   if (pulse_a) 
     coil_pulse(LED_A); 
-  else 
-    coil_release(LED_A);
+  // else 
+  //   coil_release(LED_A);
   
   if (pulse_b) 
     coil_pulse(LED_B); 
-  else 
-    coil_release(LED_B);
+  // else 
+  //   coil_release(LED_B);
 }
 
 void update_outputs(int pattern_index) {
