@@ -126,9 +126,7 @@ const char KEYMAP[KP_ROWS][KP_COLS] = {
 };
 #define LOOM_STOP_TIMEOUT_MS 2000
 #define TIMEOUT 60000
-/* ============================ RUNTIME CFG =========================== */
-#define ENABLE_AUTO_SIMULATION 0
-#define SIMULATION_RPM         60
+
 
 /* ============================ DESIGN DATA =========================== */
 #define MAX_BLOCKS          100
@@ -191,8 +189,7 @@ int  current_pick_index    = 0;
 long picks_woven           = 0;
 
 volatile bool last_switch_state     = true;
-int  virtual_crank_angle   = 0;
-bool pick_incremented_flag = false;
+
 
 volatile int encoder_irq_state = 0;
 volatile bool loom_running = false;
@@ -215,10 +212,7 @@ void encoder_isr() {
   }
 }
 
-/* Was a local in main(). Now file scope, because setup() computes it
- * and loop() uses it, and they are separate functions. */
-uint32_t ms_per_degree  = 3;
-uint32_t last_degree_ms = 0;
+
 
 /* ========================= MACHINE STATE ============================
  *   ST_JAM --(switch cleared)--> ST_RUN
@@ -942,8 +936,6 @@ void run_menu() {
       }
       current_pick_index    = 0;
       picks_woven           = 0;
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
       last_switch_state     = digitalRead(ENCODER_SWITCH);
       mark_run_state_dirty();
       update_outputs(current_pick_index);
@@ -1070,9 +1062,6 @@ void jog_pick(int delta) {
   picks_woven += delta;
   if (picks_woven < 0) picks_woven = 0;
 
-  /* Reset the crank so resuming does not immediately eat a pick. */
-  virtual_crank_angle   = 0;
-  pick_incremented_flag = true;
   mark_run_state_dirty();
 
   Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
@@ -1143,15 +1132,10 @@ void setup() {
   }
 
   machine_state          = ST_RUN;
-  virtual_crank_angle     = 0;
-  pick_incremented_flag   = true;      // don't eat a pick on the very first pass
   last_switch_state       = digitalRead(ENCODER_SWITCH);
   mark_run_state_dirty();
   update_outputs(current_pick_index);
 
-  ms_per_degree = (uint32_t)((60.0f / SIMULATION_RPM) * 1000.0f / 360.0f + 0.5f);
-  if (ms_per_degree < 1) ms_per_degree = 1;
-  last_degree_ms = millis();
 }
 
 /* ================================ LOOP =============================
@@ -1192,8 +1176,6 @@ void loop() {
        * while machine_state == ST_JAM; once the switch clears, just
        * resume, no operator keypress and no extra screen needed. */
       machine_state          = ST_RUN;
-      virtual_crank_angle    = 0;
-      pick_incremented_flag  = true;      // don't eat a pick resuming mid-cycle
       last_switch_state      = digitalRead(ENCODER_SWITCH);
       mark_run_state_dirty();
       Serial.println("[SYSTEM] Jam cleared. Resuming RUN.");
@@ -1221,9 +1203,6 @@ void loop() {
        * crank/switch state on return so resuming doesn't eat or double
        * up a pick. */
       run_menu();
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
-      last_degree_ms        = millis();
       if (digitalRead(ENCODER_SWITCH) == HIGH) {
         coil_release(LED_A);
         coil_release(LED_B);
@@ -1238,50 +1217,19 @@ void loop() {
     else if (k == 'A') { jog_pick(+1); break; }   // A = increment
     else if (k == '0') {
       current_pick_index    = 0;
-      virtual_crank_angle   = 0;
-      pick_incremented_flag = true;
       mark_run_state_dirty();
       Serial.println("[JOG] jumped to pick 1");
       update_outputs(current_pick_index);
       break;
     }
-
-#if ENABLE_AUTO_SIMULATION
-    /* Crank simulation, non-blocking. The old sleep_ms(ms_per_degree)
-     * became this deadline check: advance one degree only when enough
-     * time has passed, then fall straight out of loop(). */
-    uint32_t now = millis();
-    if ((uint32_t)(now - last_degree_ms) >= ms_per_degree) {
-      last_degree_ms += ms_per_degree;
-
-      virtual_crank_angle++;
-      if (virtual_crank_angle >= 360) virtual_crank_angle = 0;
-
-      if (virtual_crank_angle == 240) {          // dwell window
-        Serial.printf("Angle:240 | Pick %d/%d -> BOX %d\n",
-                      current_pick_index + 1, total_picks,
-                      SHUTTLE_PATTERN[current_pick_index]);
-        update_outputs(current_pick_index);
-      }
-      if (virtual_crank_angle == 0 && !pick_incremented_flag) {
-        current_pick_index = wrap_pick(current_pick_index + 1);
-        picks_woven++;
-        pick_incremented_flag = true;
-        mark_run_state_dirty();
-      }
-      if (virtual_crank_angle > 10) pick_incremented_flag = false;
-    }
-#else
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
    // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
 
-   volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
-    if (last_switch_state == true && cur == false) {
- 
-      //delay(30);                                  // crude debounce
-      if (digitalRead(ENCODER_SWITCH) == LOW) {
-             Serial.printf(" High to low\n");
-
+    volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
+if (last_switch_state == true && cur == false) {
+        //delay(30);                                  // crude debounce
+  if (digitalRead(ENCODER_SWITCH) == LOW) {
+        Serial.printf(" High to low\n");
         int completed_index = current_pick_index;
         int completed_box = SHUTTLE_PATTERN[completed_index];
         bool block_complete =
@@ -1292,25 +1240,22 @@ void loop() {
         mark_run_state_dirty(); 
         Serial.printf("Pick complete | %d/%d\n",
                       current_pick_index + 1, total_picks);
-
-        if (block_complete) {
+      if (block_complete) {
         Serial.printf("box change\n");
           int next_box = SHUTTLE_PATTERN[current_pick_index];
           // coil_release(LED_A);
           // coil_release(LED_B);
-          if (next_box != completed_box)
+      if (next_box != completed_box)
             coil_apply_transition(completed_box, next_box);
         }
         update_outputs(current_pick_index);
       }
-    } else if (last_switch_state == false && cur == true) {
+    }  else if (last_switch_state == false && cur == true) {
         Serial.printf("low to High\n");
-       
-      coil_release(LED_A);
-      coil_release(LED_B);
+        coil_release(LED_A);
+        coil_release(LED_B);
     }
     last_switch_state = cur;
-#endif
     break;
   }
   }
