@@ -1,85 +1,15 @@
-
-/* =====================================================================
- * TilT LOOM DESIGN ENGINE  --  ARDUINO PORT
- * Board: Raspberry Pi Pico  (arduino-pico core by Earle Philhower)
- * 
-
- * WHY THIS FILE LOOKS DIFFERENT FROM THE SDK VERSION
- *   1. No main(). The Arduino core owns main() and calls setup() then
- *      loop() forever. Fighting that is what broke the last build.
- *   2. No stdio_init_all(). The core already brought stdio up, so the
- *      header poisons that call with a static_assert on purpose.
- *   3. No sleep_ms() inside loop(). loop() must RETURN. On the Pico a
- *      long delay is merely rude; on an ESP32-S3 it starves FreeRTOS
- *      and eventually trips the task watchdog. Build the habit now.
- *   4. SDK calls swapped for Arduino calls (pinMode / digitalWrite /
- *      Wire). That is the real prize: change the pin numbers at the top
- *      and this same file runs on an S3.
- *
- * PIN MAP
- *   BCD A/B/C/D : GP22,26,27,28  -> CD4511 -> 7-seg (A = LSB)
- *                 (board nets D1..D4 on header J15)
- *   LCD I2C     : GP6 SDA, GP7 SCL   20x4 @ 0x27
- *   KEYPAD ROWS : GP8,9,10,11
- *   KEYPAD COLS : GP12,13,20,21
- *   SAFETY      : GP19   (SEN_1, opto-isolated)
- *   ENCODER     : GP18   (SEN_2, opto-isolated)
- *   LED A/B     : GP14,15  (board nets DATA_1 / DATA_2)
- *   FREE        : GP2,3,4,5 (SD SPI intact), GP16, GP17
- * ===================================================================== */
-
 #include <Wire.h>
 #include <EEPROM.h>
 #include <stddef.h>
 #include <string.h>
 //#define version 1 
-/* ============================ HARDWARE ============================== */
-/* Mapped to the TilT Drop Box carrier board, rev 1.0.
- *   GP19 = SEN_1, GP18 = SEN_2 -> 817B optocoupler field inputs.
- *   These are NOT bare GPIO. Each channel has an opto, a 4.7k pull-up,
- *   100R series, a 100nF filter and a status LED. That is a galvanically
- *   isolated input, built for a switch on a long cable next to a motor.
- *   The loom's electrical noise never reaches the RP2040 die.
- *
- *   POLARITY WARNING: an 817B pulls its output LOW when its LED
- *   conducts. Depending on how the field side is wired, "switch closed"
- *   may read HIGH, not LOW. Verify with a meter before trusting the
- *   jam detection -- a safety input that reads backwards is worse than
- *   no safety input at all. If inverted, flip the two comparisons in
- *   loop() marked POLARITY.
- */
-//#define SAFETY_SWITCH  19   // SEN_1, opto-isolated
-#define ENCODER_SWITCH 18   // SEN_2, opto-isolated
-#define BREAK_SENSOR   19   // GP199 (SEN_1) -- change to 16/17 if on a separate pin
-/* Board nets DATA_1 / DATA_2. See the warning in the header block. */
-#define LED_A          14   // binary bit 0
-#define LED_B          15   // binary bit 1
 
-/* ---------------- BCD -> 7-SEGMENT DECODER (CD4511) -----------------
- * A is the LSB:  GP2=1  GP3=2  GP4=4  GP5=8
- * The 4511 has ACTIVE-HIGH outputs -- it SOURCES current -- so it pairs
- * with a COMMON CATHODE display. (A 74LS47 is the mirror image: active
- * low, sinks current, needs common anode.)
- *
- * BLANKING COSTS ZERO PINS: feed the decoder 10..15 and it shows
- * nothing, because those are not valid BCD codes. We send 15.
- * ------------------------------------------------------------------- */
-/* --- WHICH PINS -----------------------------------------------------
- * Board nets D1..D4 on header J15 (the ESP module socket):
- *      D1 = GP22   D2 = GP26   D3 = GP27   D4 = GP28
- *
- * Four contiguous pins, nothing driving them from the board side, and
- * GP2-GP5 stay with the SD card. This is the clean answer.
- *
- * TWO COSTS, both real:
- *   1. J15 must stay EMPTY. Plug an ESP module in later and it fights
- *      the decoder for these lines.
- *   2. GP26/27/28 are the RP2040's ONLY ADC pins. Spending all three on
- *      digital output means this board can never read an analog sensor
- *      -- no pot for speed, no thermistor, no load cell. GP22 is plain
- *      digital and costs nothing; the other three are the expensive
- *      ones. Spend flexible pins last; here we had no choice.
- * ------------------------------------------------------------------- */
+#define ENCODER_SWITCH 18   
+#define BREAK_SENSOR   19  
+
+#define LED_A          14   
+#define LED_B          15  
+
 const uint8_t BCD_PINS[4] = { 22, 26, 27, 28 };   // A, B, C, D  (A = LSB)
 
 #define BCD_BLANK 15
@@ -90,12 +20,7 @@ const uint8_t BCD_PINS[4] = { 22, 26, 27, 28 };   // A, B, C, D  (A = LSB)
 #define I2C_HZ   400000UL
 #define LCD_ADDR 0x27            // some backpacks are 0x3F. SCAN IT.
 
-/* External 24C32 EEPROM (Drop Box rev 1.0, "MEMORY SYSTEM", U6), on the
- * same I2C1 bus as the LCD. A0/A1/A2 read as grounded on the board ->
- * 0x50. CONFIRM with i2c_scan() before trusting this -- if it comes up
- * wrong, check the address pins. WP must be tied LOW (write-enabled);
- * if it is tied high the chip still ACKs every write and eeprom_self_test()
- * below is what catches that, not endTransmission(). */
+
 #define EEPROM_I2C_ADDR    0x50
 #define EEPROM_PAGE_BYTES  32     // 24C32 page size -- writes must not cross this
 #define EEPROM_TOTAL_BYTES 4096   // 24C32 = 32Kbit
@@ -138,8 +63,7 @@ struct PatternBlock {   //bitfield for 2 bit box and 14 bit for picks
   uint16_t picks : 14;
 };
 
-/* EEPROM on the Pico is emulated in flash. Store one complete design with
- * a signature and checksum so a first boot or interrupted write is safe. */
+
 #define DESIGN_STORAGE_MAGIC   0x544C5431UL
 #define DESIGN_STORAGE_VERSION 2
 
@@ -153,10 +77,6 @@ struct DesignStorage {
 
 const size_t DESIGN_STORAGE_BYTES = sizeof(DesignStorage);
 
-/* Defined here (not down by the functions that use it) so it is visible
- * at the top of the file, where the Arduino IDE inserts its auto-generated
- * function prototypes -- a struct defined AFTER that point makes any
- * prototype referencing it fail with "does not name a type". */
 struct RunStateRecord {
   uint32_t magic;
   uint32_t seq;
@@ -182,15 +102,10 @@ struct PickEntry {
 PickEntry SHUTTLE_PICKS[MAX_PICKS_TOTAL];
 int total_picks = 0;
 
-/* TWO counters, TWO different jobs:
- *   current_pick_index : WHERE AM I. Always 0..total_picks-1.
- *   picks_woven        : HOW MUCH CLOTH. Goes DOWN on pick-back,
- *                        because those picks get re-woven. */
 int  current_pick_index    = 0;
 long picks_woven           = 0;
 
 volatile bool last_switch_state     = true;
-//bool last_safety_state = true;
 volatile bool break_fell = false;
 volatile int encoder_irq_state = 0;
 volatile bool loom_running = false;
@@ -216,31 +131,9 @@ void break_isr() {
   break_fell = true;
 }
 
-
-
-/* ========================= MACHINE STATE ============================
- *   ST_JAM --(switch cleared)--> ST_RUN
- * Only two states. The machine runs continuously; jog (A/B), goto-pick-1
- * (0) and the menu (#) all work live from ST_RUN. ST_JAM is the one
- * exception -- a real safety stop, not an operator convenience -- and
- * it auto-resumes ST_RUN the instant SEN_1 clears.
- * =================================================================== */
-enum MachineState { ST_RUN, ST_JAM };
+enum MachineState { ST_RUN };
 MachineState machine_state = ST_RUN;
 
-/* ====================== HEARTBEAT / DIAGNOSTIC LED ==================
- * GP25 is the Pico module's own LED. It is INSIDE the module, so no
- * carrier-board net can conflict with it -- which is exactly why it is
- * the right pin for "am I alive?".
- *
- * A heartbeat is not decoration. Without it, three very different
- * faults all look identical from outside: code crashed, code stuck in
- * a blocking call, and code running fine but serial not connected.
- * The blink rate tells them apart with no PC attached at all.
- *
- *   quick blip    : RUNNING
- *   double flash  : JAM
- * =================================================================== */
 #define HB_LED LED_BUILTIN        // GP25 on a Pico
 
 uint32_t hb_last = 0;
@@ -264,12 +157,6 @@ void hb_blink(int times, int ms) {
   }
 }
 
-/* ---------------------- I2C BUS SCANNER -----------------------------
- * Prints every address that ACKs. If the LCD is silent this tells you
- * instantly whether the problem is the ADDRESS (found 0x3F, not 0x27),
- * the WIRING (nothing found at all), or your driver code (found 0x27
- * and it still does not print).
- * ------------------------------------------------------------------- */
 void i2c_scan() {
   Serial.println("[I2C] scanning...");
   int found = 0;
@@ -301,11 +188,7 @@ void display_box_number(int box) {
     digitalWrite(BCD_PINS[i], (code >> i) & 1);        // bit i -> A,B,C,D
 }
 
-/* ====================== LCD DRIVER (I2C / PCF8574) ==================
- * Deliberately NOT using LiquidCrystal_I2C. Driving the PCF8574 by hand
- * is how you learn what that library hides: 4-bit nibbles, an enable
- * pulse, and the HD44780 wake-up dance.
- * =================================================================== */
+
 uint8_t lcd_backlight = LCD_BIT_BL;
 
 void lcd_i2c_write(uint8_t data) {
@@ -339,16 +222,6 @@ void lcd_clear() {
   delay(2);
 }
 
-/* --- 20x4 DDRAM ADDRESSING: THE CLASSIC TRAP ------------------------
- * The HD44780 has ONE 80-byte RAM in two 40-byte halves, at 0x00 and
- * 0x40. A "20x4" panel is those same two halves, each folded at the
- * 20-character mark:
- *      row 0 -> 0x00      row 1 -> 0x40
- *      row 2 -> 0x14      row 3 -> 0x54      (0x14 == 20 decimal)
- * Rows 0 and 2 are physically ONE 40-char line; rows 1 and 3 the other.
- * Guess {0x00,0x40,0x80,0xC0} and row 2 collides with the command
- * range -- the single most-Googled HD44780 bug.
- * ------------------------------------------------------------------- */
 void lcd_set_cursor(uint8_t col, uint8_t row) {
   static const uint8_t row_offsets[] = { 0x00, 0x40, 0x14, 0x54 };
   if (row >= LCD_ROWS) row = LCD_ROWS - 1;
@@ -405,16 +278,6 @@ const char* box_label(int box) {
   }
 }
 
-/* ========================= KEYPAD DRIVER ============================
- * Rows idle as INPUTS (Hi-Z) and only become OUTPUT during their own
- * scan slot. That is why two keys pressed at once cannot short a driven
- * HIGH row into a driven LOW row. Most tutorial code gets this wrong
- * and survives on luck.
- *
- * Repeat is opt-in PER CALL, not global: auto-repeat is right for a jog
- * key and wrong for data entry -- holding '8' while typing "80" must
- * not produce 8888888. Same hardware, different policy.
- * =================================================================== */
 void keypad_init() {
   for (int r = 0; r < KP_ROWS; r++) {
     pinMode(KP_ROW_PINS[r], OUTPUT);
@@ -454,9 +317,7 @@ char keypad_read(bool allow_repeat) {
     settle_at = t + KEY_DEBOUNCE_MS;
     return 0;
   }
-  /* Subtract-then-compare, never t < settle_at. This is the rollover-
-   * safe form: millis() wraps after ~49 days and a naive comparison
-   * would freeze the keypad forever at that moment. */
+
   if ((int32_t)(t - settle_at) < 0) return 0;   // still bouncing
 
   if (candidate != stable) {                    // debounced transition
@@ -480,12 +341,6 @@ char keypad_read(bool allow_repeat) {
 
 char keypad_get_key()        { return keypad_read(false); }  // menus, data entry
 char keypad_get_key_repeat() { return keypad_read(true);  }  // jogging
-
-// char keypad_wait_key() {
-//   char k;
-//   while ((k = keypad_get_key()) == 0) { /* spin */ }
-//   return k;
-// }
 
 /* ========================= DESIGN HANDLING ========================== */
 void design_load_default() {
@@ -559,9 +414,6 @@ bool design_load_flash() {
   return true;
 }
 
-/* RAM for speed: expand the compressed block list once, so the run loop
- * never has to walk it. 3 arrays x 512 ints ~= 6 KB of the Pico's 264 KB.
- * On an ATmega328 (2 KB) this approach would be impossible. */
 bool decompress_pattern() {
   int index = 0;
   for (int i = 0; i < spec_count; i++) {
@@ -578,13 +430,6 @@ bool decompress_pattern() {
   return total_picks > 0;
 }
 
-/* --- THE SAFE MODULO -------------------------------------------------
- * C truncates toward zero, so the remainder takes the sign of the
- * DIVIDEND:  -1 % 166 == -1  (Python would give 165). Without the fix
- * below, one press of '4' at pick 1 indexes SHUTTLE_PATTERN[-1] --
- * reading memory before the array. It does not crash cleanly: it feeds
- * garbage to display_box_number() and looks like a 7-seg glitch.
- * ------------------------------------------------------------------- */
 int wrap_pick(int i) {
   if (total_picks <= 0) return 0;
   int r = i % total_picks;
@@ -602,31 +447,13 @@ void design_print_serial() {
   Serial.println("-----------------------------------");
 }
 
-/* Errors get row 3 to themselves. On the old 16x2 an error had to
- * overwrite the prompt on row 1, so the operator lost the very
- * instruction he had just failed to follow. */
+
 void ui_error(const char *msg) {
   lcd_print_line(3, msg);
   Serial.printf("[INPUT REJECTED] %s\n", msg);
   delay(900);
 }
 
-/* =============== RUN-STATE PERSISTENCE (EXTERNAL 24C32) =============
- * The DESIGN (block list) is rewritten rarely -- flash is fine for that
- * and is left alone above. The RUN POSITION changes every pick, which
- * would wear out a flash sector fast. This chip is rated for it, but
- * only per PAGE, and only with the writes SPREAD OUT -- so this is a
- * circular log, not a fixed address: each save goes to the next of 127
- * pages (the 128th is reserved as self-test scratch, see below) and
- * carries a rising sequence number. On boot every page is read back and
- * the highest-sequence record that still passes its checksum wins --
- * that also means a save torn by a mid-write power loss is simply
- * ignored in favor of the last good one, instead of resuming garbage.
- *
- * machine_state is recorded but deliberately NOT restored as ST_RUN in
- * runstate_load_latest() -- see the comment in setup(). A loom should
- * never come back up moving on its own just because power returned.
- * =================================================================== */
 #define RUN_STATE_MAGIC       0x54524E31UL   // 'TRN1'
 #define RUN_STATE_SLOT_COUNT  ((EEPROM_TOTAL_BYTES / EEPROM_PAGE_BYTES) - 1)  // 127; last page = self-test scratch
 #define RUN_STATE_TEST_ADDR   (RUN_STATE_SLOT_COUNT * EEPROM_PAGE_BYTES)      // 4064
@@ -657,10 +484,6 @@ bool eeprom_read_bytes(uint16_t addr, uint8_t *data, uint8_t len) {
   return true;
 }
 
-/* WP-high failure mode: the chip ACKs the write transaction normally and
- * only silently drops the memory update. A bare endTransmission() check
- * cannot see that -- only a read-back comparison can. Uses the reserved
- * scratch page, never touches a real run-state slot. */
 bool eeprom_self_test() {
   uint8_t pattern[8] = { 0xA5, 0x5A, 0x3C, 0xC3, 0x00, 0xFF, 0x11, 0xEE };
   uint8_t readback[8] = {0};
@@ -712,9 +535,7 @@ bool runstate_save() {
   return true;
 }
 
-/* Restores current_pick_index / picks_woven only. machine_state is read
- * into the record but the caller (setup()) decides what to do with it --
- * intentionally not applied here. */
+
 bool runstate_load_latest() {
   RunStateRecord best = {};
   bool have_best = false;
@@ -747,14 +568,7 @@ bool runstate_load_latest() {
   return true;
 }
 
-/* =================== PROGRAMMING UI STATE MACHINE ===================
- * BLOCKING ON PURPOSE, with an operator standing at the panel to drive
- * it. Reachable from ST_RUN via the menu (#) -- nothing here stops the
- * loom mechanically, it only stops loop() from tracking SEN_2 pick
- * advances while this is open, same caveat as run_menu()/design_view().
- * On an ESP32-S3 with WiFi up you could NOT do this -- you would have
- * to fold it into loop() as more states.
- * =================================================================== */
+
 enum EntryStage { ASK_BOX, ASK_PICKS };
 
 void program_design() {
@@ -763,10 +577,6 @@ void program_design() {
   bool dirty = true;
   char line[LCD_COLS + 1];
 
-  /* '*' at ASK_BOX cancels out of here entirely -- back up the design
-   * that's currently live before clearing spec_count below, so cancel
-   * can put it back exactly as it was instead of leaving the machine
-   * on an empty/partial design. */
   int previous_count = spec_count;
   PatternBlock previous_spec[MAX_BLOCKS];
   for (int i = 0; i < previous_count; i++) previous_spec[i] = design_spec[i];
@@ -862,13 +672,7 @@ void program_design() {
   delay(1500);
 }
 
-/* ==================== IN-RUN DESIGN MENU (key '#') ===================
- * BLOCKING, same as program_design(): while this is open, loop() never
- * reaches the SEN_2 pick-advance check, so any picks the loom makes
- * while the menu is open go uncounted. There is no state to gate this
- * on anymore -- machine_state stays ST_RUN the whole time; it is on the
- * operator to keep it brief.
- * =================================================================== */
+
 void design_view() {
   char line[LCD_COLS + 1];
   int page = 0;
@@ -956,9 +760,6 @@ void run_menu() {
 void lcd_show_status(int pattern_index) {
   char line[LCD_COLS + 1];
   int box = SHUTTLE_PICKS[pattern_index].box;
-
-  /* Top-right corner: "R*" -- always running here, ST_JAM has its own
-   * screen (lcd_show_jam()), so reaching this function means RUN. */
   char box_str[LCD_COLS + 1];
   snprintf(box_str, sizeof(box_str), "BOX %d", box);
    snprintf(line, sizeof(line), "%-18s%s", box_str, loom_running ? "R*" : "S*");
@@ -972,12 +773,7 @@ void lcd_show_status(int pattern_index) {
            pattern_index + 1, total_picks);
   lcd_print_line(2, line);
 
-  /* Preview the block that starts right after this one ends, not just
-   * "how much woven so far". remaining_in_block = picks still left in
-   * THIS block (0 on the block's last pick), so pattern_index + that +
-   * 1 lands exactly on the first pick of the next block. wrap_pick()
-   * handles the case where the current block is the design's last --
-   * "next" is then the first block of the design repeating. */
+
   int remaining_in_block = SHUTTLE_PICKS[pattern_index].set_len - SHUTTLE_PICKS[pattern_index].set_pos;
   int next_index = wrap_pick(pattern_index + remaining_in_block + 1);
   int next_box   = SHUTTLE_PICKS[next_index].box;
@@ -985,28 +781,9 @@ void lcd_show_status(int pattern_index) {
   snprintf(line, sizeof(line), "NEXT BOX %d : %d", next_box, next_len);
   lcd_print_line(3, line);
 }
-
-void lcd_show_jam() {
-  char line[LCD_COLS + 1];
-  lcd_print_line(0, "**  SHUTTLE JAM  **");
-  lcd_print_line(1, "MACHINE STOPPED");
-  snprintf(line, sizeof(line), "Held at pick %d", current_pick_index + 1);
-  lcd_print_line(2, line);
-  lcd_print_line(3, "Clear SEN_1 input");
-}
-
-/* ------------------- DATA_1 / DATA_2 COIL CONTROL -------------------
- * Coils are activated only by a SEN_2 falling edge that completes the
- * current box block. They remain on until SEN_2 rises again.
- * ------------------------------------------------------------------- */
 void coil_pulse(uint8_t pin)   { digitalWrite(pin, HIGH); }
 void coil_release(uint8_t pin) { digitalWrite(pin, LOW);  }
 
-/* Which coil(s) actually need to fire for a given box-to-box move.
- * This is the real mechanism, not an arbitrary binary code: 1<->2 and
- * 3<->4 are single-linkage steps (one coil moves the mechanism across
- * that boundary), 2<->3 needs both linkages. Only these three defined
- * pairs pulse anything; undefined jumps leave both coils released. */
 void coil_apply_transition(int from_box, int to_box) {
   
   int lo = from_box < to_box ? from_box : to_box;
@@ -1049,13 +826,11 @@ void coil_apply_transition(int from_box, int to_box) {
 
   if (pulse_a) 
     coil_pulse(LED_A); 
-  // else 
-  //   coil_release(LED_A);
+
   
   if (pulse_b) 
     coil_pulse(LED_B); 
-  // else 
-  //   coil_release(LED_B);
+
 }
 
 void update_outputs(int pattern_index) {
@@ -1064,24 +839,12 @@ void update_outputs(int pattern_index) {
 
   lcd_show_status(pattern_index);
 }
-
-/* ======================= PICK FINDING (JOG) =========================
- * delta -1 backs one pick out, +1 steps one on. Called live from
- * ST_RUN (A/B), by operator request -- NOT from ST_JAM, which is
- * handled separately.
- * =================================================================== */
 void jog_pick(int delta) {
   if (total_picks <= 0) return;
-
   current_pick_index = wrap_pick(current_pick_index + delta);
-
-  /* Backed-out picks get re-woven, so un-count them. Clamped at 0 --
-   * you cannot un-weave cloth you never made. */
   picks_woven += delta;
   if (picks_woven < 0) picks_woven = 0;
-
   mark_run_state_dirty();
-
   Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
                 delta < 0 ? "BACK" : "FWD ",
                 current_pick_index + 1, total_picks,
@@ -1104,7 +867,6 @@ void setup() {
   pinMode(LED_B, OUTPUT);
   pinMode(ENCODER_SWITCH, INPUT_PULLUP);
   pinMode(BREAK_SENSOR, INPUT_PULLUP);
- // pinMode(SAFETY_SWITCH,  INPUT_PULLUP);
   encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? 1 : 0;
   attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
 
@@ -1115,8 +877,8 @@ void setup() {
   keypad_init();
 
   Serial.println("\n=================================================");
-  Serial.println("  TilT LOOM ENGINE -- 4x4 KEYPAD + CD4511 + 20x4 ");
-  Serial.println("=================================================");
+  Serial.println("              TilT LOOM ENGINE -v1                  ");
+  Serial.println("===================================================");
 
   EEPROM.begin(DESIGN_STORAGE_BYTES);
   if (!design_load_flash()) {
@@ -1134,11 +896,7 @@ void setup() {
   Serial.printf("[SYSTEM] Decompressed: %d picks loaded.\n", total_picks);
   Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
 
-  /* Resume position after a power cut -- only the pick position/count
-   * carry over, and only if it still fits the design that just got
-   * loaded (e.g. after a saved position was made for a different
-   * design). machine_state itself is never read back from the saved
-   * record: every boot goes straight into ST_RUN, no keypress needed. */
+
   if (runstate_load_latest()) {
     if (current_pick_index < 0 || current_pick_index >= total_picks) {
       Serial.println("[EEPROM] saved pick index doesn't fit this design; resetting to pick 1");
@@ -1152,101 +910,55 @@ void setup() {
 
   machine_state          = ST_RUN;
   last_switch_state       = digitalRead(ENCODER_SWITCH);
-  //last_safety_state       = (digitalRead(SAFETY_SWITCH) == HIGH);
   attachInterrupt(digitalPinToInterrupt(BREAK_SENSOR), break_isr, FALLING);
   mark_run_state_dirty();
   update_outputs(current_pick_index);
 
 }
 
-/* ================================ LOOP =============================
- * Every path through this function RETURNS. No delay() anywhere in the
- * run path -- the crank simulation is driven by comparing millis()
- * against a deadline instead. That is the difference between "works"
- * and "works while also doing something else".
- * =================================================================== */
 void loop() {
-  //  noInterrupts();
-  //  break_fell = false;
-  //  interrupts();
-  /* Heartbeat first, so it keeps beating no matter which branch runs. */
+  
   switch (machine_state) {
     case ST_RUN: hb_pattern(40, 960);  break;   // quick blip
-    case ST_JAM: hb_pattern(120, 120); break;   // urgent
   }
-#if 0
-  /* ---- SAFETY IS CHECKED EVERY PASS, IN EVERY STATE ---------------- */
-  if (digitalRead(SAFETY_SWITCH) == LOW && machine_state != ST_JAM) {   // POLARITY
-    machine_state = ST_JAM;
-    /* Immediate safety cutoff -- a jam can't wait for another sensor edge. */
-    coil_release(LED_A);
-    coil_release(LED_B);
-    /* Jam clear is not a box-completion edge, so it must not pulse a coil. */
-    display_box_number(-1);          // -> BCD 15 -> blank
-    lcd_show_jam();
-    mark_run_state_dirty();
-    Serial.printf("[ALARM] SHUTTLE JAM at pick %d. Clear SEN_1 input.\n",
-                  current_pick_index + 1);
-  } 
-
-#endif
 
   switch (machine_state) {
-#if 0
-  /* ========================= STATE: JAM ============================ */
-  case ST_JAM:
-    if (digitalRead(SAFETY_SWITCH) == HIGH) {                 // POLARITY
-      /* Straight back to RUN -- the jam message was already on screen
-       * while machine_state == ST_JAM; once the switch clears, just
-       * resume, no operator keypress and no extra screen needed. */
-      machine_state          = ST_RUN;
-      last_switch_state      = digitalRead(ENCODER_SWITCH);
-      mark_run_state_dirty();
-      Serial.println("[SYSTEM] Jam cleared. Resuming RUN.");
-      update_outputs(current_pick_index);
-    }
-    break;
-#endif
+
   /* ========================= STATE: RUN ============================ */
   case ST_RUN: {
    // Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
    
-        if (loom_running) {
-        uint32_t now = millis();
-        noInterrupts();
-        if ((int32_t)(now - last_encoder_edge_ms) >= LOOM_STOP_TIMEOUT_MS) {
-          loom_running = false;
+       if (loom_running) {
+           uint32_t now = millis();
+           noInterrupts();
+           if ((int32_t)(now - last_encoder_edge_ms) >= LOOM_STOP_TIMEOUT_MS) {
+                loom_running = false;
         }
         interrupts();
       }
-            static bool last_shown_running = false;
+      static bool last_shown_running = false;
       bool running_now = loom_running;
       if (running_now != last_shown_running) {
-        last_shown_running = running_now;
-        lcd_set_cursor(18, 0);
-        lcd_char(running_now ? 'R' : 'S');
+          last_shown_running = running_now;
+          lcd_set_cursor(18, 0);
+          lcd_char(running_now ? 'R' : 'S');
       }
       char k = !loom_running ? keypad_get_key_repeat() : 0;
     
       if (k == '#') {
-      /* BLOCKING -- loop() never reaches the pick-advance check below
-       * while run_menu() is open (see the comment above it). Reset the
-       * crank/switch state on return so resuming doesn't eat or double
-       * up a pick. */
-      run_menu();
-      noInterrupts();
-      break_fell = false;
-      interrupts();
-      if (digitalRead(ENCODER_SWITCH) == HIGH) {
-        coil_release(LED_A);
-        coil_release(LED_B);
-      }
-      last_switch_state     = digitalRead(ENCODER_SWITCH);
-    //  last_safety_state     = (digitalRead(SAFETY_SWITCH) == HIGH);
-      Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
+          run_menu();
+          noInterrupts();
+          break_fell = false;
+          interrupts();
+          if (digitalRead(ENCODER_SWITCH) == HIGH) {
+              coil_release(LED_A);
+              coil_release(LED_B);
+            }
+            last_switch_state     = digitalRead(ENCODER_SWITCH);
+             Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
                     current_pick_index + 1);
-      update_outputs(current_pick_index);
-      break;
+             update_outputs(current_pick_index);
+             break;
     }
     else if (k == 'B') { jog_pick(-1); break; }   // B = decrement
     else if (k == 'A') { jog_pick(+1); break; }   // A = increment
@@ -1257,21 +969,22 @@ void loop() {
       update_outputs(current_pick_index);
       break;
     }
-     /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
-   // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
-        /* --- SAFETY SWITCH (GP19 / SEN_1): falling edge -> 1 pick back --- */
-        /* --- BREAK SENSOR: falling edge (HIGH -> LOW) -> 1 pick back --- */
-    bool break_trig = false;
-    noInterrupts();
-    break_trig = break_fell;
-    break_fell = false;
-    interrupts();
+ 
+// Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
+    
+/* --- BREAK SENSOR: falling edge (HIGH -> LOW) -> 1 pick back --- */
+   
+  bool break_trig = false;
+  noInterrupts();
+  break_trig = break_fell;
+  break_fell = false;
+  interrupts();
 
-    if (break_trig) {
+  if (break_trig) {
       jog_pick(-1);
-    }
-    volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
-if (last_switch_state == true && cur == false) {
+  }
+  volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
+  if (last_switch_state == true && cur == false) {
         //delay(30);                                  // crude debounce
   if (digitalRead(ENCODER_SWITCH) == LOW) {
         Serial.printf(" High to low\n");
@@ -1285,13 +998,13 @@ if (last_switch_state == true && cur == false) {
         mark_run_state_dirty(); 
         Serial.printf("Pick complete | %d/%d\n",
                       current_pick_index + 1, total_picks);
-      if (block_complete) {
-        Serial.printf("box change\n");
-          int next_box = SHUTTLE_PICKS[current_pick_index].box;
-          // coil_release(LED_A);
-          // coil_release(LED_B);
-      if (next_box != completed_box)
-            coil_apply_transition(completed_box, next_box);
+        if (block_complete) {
+            Serial.printf("box change\n");
+            int next_box = SHUTTLE_PICKS[current_pick_index].box;
+            // coil_release(LED_A);
+            // coil_release(LED_B);
+            if (next_box != completed_box)
+                 coil_apply_transition(completed_box, next_box);
         }
         update_outputs(current_pick_index);
       }
@@ -1303,14 +1016,10 @@ if (last_switch_state == true && cur == false) {
     last_switch_state = cur;
     break;
   }
-  }
+}
 
-  /* One write per loop() pass, at most -- every state change above just
-   * sets the flag, so several changes made in the same pass (e.g. a jam
-   * clearing straight into a pick jog) still cost only one EEPROM write. */
   if (run_state_dirty) {
     if (runstate_save()) run_state_dirty = false;
     // else: left dirty, retried next loop() pass
   }
 }
-//git test push chage
