@@ -48,9 +48,9 @@
  *   no safety input at all. If inverted, flip the two comparisons in
  *   loop() marked POLARITY.
  */
-#define SAFETY_SWITCH  19   // SEN_1, opto-isolated
+//#define SAFETY_SWITCH  19   // SEN_1, opto-isolated
 #define ENCODER_SWITCH 18   // SEN_2, opto-isolated
-
+#define BREAK_SENSOR   19   // GP199 (SEN_1) -- change to 16/17 if on a separate pin
 /* Board nets DATA_1 / DATA_2. See the warning in the header block. */
 #define LED_A          14   // binary bit 0
 #define LED_B          15   // binary bit 1
@@ -190,8 +190,8 @@ int  current_pick_index    = 0;
 long picks_woven           = 0;
 
 volatile bool last_switch_state     = true;
-bool last_safety_state = true;
-
+//bool last_safety_state = true;
+volatile bool break_fell = false;
 volatile int encoder_irq_state = 0;
 volatile bool loom_running = false;
 volatile uint32_t last_encoder_edge_ms = 0;
@@ -211,6 +211,9 @@ void encoder_isr() {
   } else {
     lowtohigh();
   }
+}
+void break_isr() {
+  break_fell = true;
 }
 
 
@@ -958,7 +961,7 @@ void lcd_show_status(int pattern_index) {
    * screen (lcd_show_jam()), so reaching this function means RUN. */
   char box_str[LCD_COLS + 1];
   snprintf(box_str, sizeof(box_str), "BOX %d", box);
-  snprintf(line, sizeof(line), "%-18sR*", box_str);
+   snprintf(line, sizeof(line), "%-18s%s", box_str, loom_running ? "R*" : "S*");
   lcd_print_line(0, line);
 
   snprintf(line, sizeof(line), "SET  %3d/%-3d",
@@ -1100,7 +1103,8 @@ void setup() {
   pinMode(LED_A, OUTPUT);
   pinMode(LED_B, OUTPUT);
   pinMode(ENCODER_SWITCH, INPUT_PULLUP);
-  pinMode(SAFETY_SWITCH,  INPUT_PULLUP);
+  pinMode(BREAK_SENSOR, INPUT_PULLUP);
+ // pinMode(SAFETY_SWITCH,  INPUT_PULLUP);
   encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? 1 : 0;
   attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
 
@@ -1148,7 +1152,8 @@ void setup() {
 
   machine_state          = ST_RUN;
   last_switch_state       = digitalRead(ENCODER_SWITCH);
-  last_safety_state       = (digitalRead(SAFETY_SWITCH) == HIGH);
+  //last_safety_state       = (digitalRead(SAFETY_SWITCH) == HIGH);
+  attachInterrupt(digitalPinToInterrupt(BREAK_SENSOR), break_isr, FALLING);
   mark_run_state_dirty();
   update_outputs(current_pick_index);
 
@@ -1161,6 +1166,9 @@ void setup() {
  * and "works while also doing something else".
  * =================================================================== */
 void loop() {
+  //  noInterrupts();
+  //  break_fell = false;
+  //  interrupts();
   /* Heartbeat first, so it keeps beating no matter which branch runs. */
   switch (machine_state) {
     case ST_RUN: hb_pattern(40, 960);  break;   // quick blip
@@ -1211,6 +1219,13 @@ void loop() {
         }
         interrupts();
       }
+            static bool last_shown_running = false;
+      bool running_now = loom_running;
+      if (running_now != last_shown_running) {
+        last_shown_running = running_now;
+        lcd_set_cursor(18, 0);
+        lcd_char(running_now ? 'R' : 'S');
+      }
       char k = !loom_running ? keypad_get_key_repeat() : 0;
     
       if (k == '#') {
@@ -1219,12 +1234,15 @@ void loop() {
        * crank/switch state on return so resuming doesn't eat or double
        * up a pick. */
       run_menu();
+      noInterrupts();
+      break_fell = false;
+      interrupts();
       if (digitalRead(ENCODER_SWITCH) == HIGH) {
         coil_release(LED_A);
         coil_release(LED_B);
       }
       last_switch_state     = digitalRead(ENCODER_SWITCH);
-      last_safety_state     = (digitalRead(SAFETY_SWITCH) == HIGH);
+    //  last_safety_state     = (digitalRead(SAFETY_SWITCH) == HIGH);
       Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
                     current_pick_index + 1);
       update_outputs(current_pick_index);
@@ -1242,11 +1260,16 @@ void loop() {
      /* --- MANUAL BUTTON MODE (GP18 / SEN_2) --- */
    // Serial.printf("[%lu ms][IRQ pre-enc] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
         /* --- SAFETY SWITCH (GP19 / SEN_1): falling edge -> 1 pick back --- */
-    bool safety_cur = (digitalRead(SAFETY_SWITCH) == HIGH);
-    if (last_safety_state && !safety_cur) {
+        /* --- BREAK SENSOR: falling edge (HIGH -> LOW) -> 1 pick back --- */
+    bool break_trig = false;
+    noInterrupts();
+    break_trig = break_fell;
+    break_fell = false;
+    interrupts();
+
+    if (break_trig) {
       jog_pick(-1);
     }
-    last_safety_state = safety_cur;
     volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
 if (last_switch_state == true && cur == false) {
         //delay(30);                                  // crude debounce
