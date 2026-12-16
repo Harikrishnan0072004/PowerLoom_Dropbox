@@ -214,8 +214,23 @@ void lcd_send(uint8_t value, bool is_data) {
   lcd_write4(value & 0x0F, mode);
 }
 
+bool lcd_is_allowed_char(char c) {
+  if (c == '\0') return false;
+  if (c >= 'A' && c <= 'Z') return true;
+  if (c >= 'a' && c <= 'z') return true;
+  if (c >= '0' && c <= '9') return true;
+  return strchr(" -/:*#+=><_?.()", c) != nullptr;
+}
+
 void lcd_command(uint8_t cmd) { lcd_send(cmd, false); }
-void lcd_char(char c)         { lcd_send((uint8_t)c, true); }
+
+void lcd_char(char c) {
+  if (!lcd_is_allowed_char(c)) {
+    Serial.printf("[LCD] blocked unknown char: 0x%02X\n", (uint8_t)c);
+    c = ' ';  // show empty space and keep 20-col alignment
+  }
+  lcd_send((uint8_t)c, true);
+}
 
 void lcd_clear() {
   lcd_command(0x01);
