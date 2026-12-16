@@ -248,7 +248,7 @@ void lcd_backlight_set(bool on) {
   lcd_i2c_write(lcd_backlight);
 }
 
-void lcd_init() {
+bool lcd_init() {
 
   /* setSDA/setSCL return false if the pin cannot be routed to THIS bus.
    * Must be called BEFORE begin() -- after begin() they are ignored. */
@@ -260,6 +260,13 @@ void lcd_init() {
 
   I2C_BUS.begin();
   I2C_BUS.setClock(I2C_HZ);
+  // Test if LCD is responding before sending LCD setup commands
+  I2C_BUS.beginTransmission(LCD_ADDR);
+  if (I2C_BUS.endTransmission() != 0) {
+    Serial.printf("[LCD] self-test FAILED: no ACK at 0x%02X -- check wiring/address\n", LCD_ADDR);
+    return false;
+  }
+  Serial.printf("[LCD] self-test OK (0x%02X present)\n", LCD_ADDR);
 
   delay(50);                  // HD44780 needs >40ms after power-up
 
@@ -274,6 +281,7 @@ void lcd_init() {
   lcd_command(0x0C);   // display on, cursor off, blink off
   lcd_command(0x06);   // entry mode: increment, no shift
   lcd_clear();
+  return true;
 }
 
 void lcd_print_line(uint8_t row, const char *str) {
@@ -892,9 +900,23 @@ void setup() {
 
   bcd_init();
   lcd_init();
-  i2c_scan();                  // tells you the real LCD address
+  if (!lcd_init()) {
+    for (int i = 0; i < 10; i++) {
+      display_box_number(8);  delay(250);
+      display_box_number(-1); delay(250);
+    }
+  }
+  //i2c_scan();                  // tells you the real LCD address
   eeprom_self_test();          // confirms the 24C32 is present AND writable (catches WP tied high)
-  keypad_init();
+  if (!eeprom_self_test()) {
+  lcd_print_line(0, "EEPROM FAILED");
+  // Blink '9' on the 7-segment display:
+  for (int i = 0; i < 10; i++) {
+    display_box_number(9);  delay(250);
+    display_box_number(-1); delay(250);
+  }
+} 
+ keypad_init();
 
   Serial.println("\n=================================================");
   Serial.println("              TilT LOOM ENGINE -v1                  ");
