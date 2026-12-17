@@ -62,7 +62,7 @@ struct PatternBlock {   //bitfield for 2 bit box and 14 bit for picks
   uint16_t box   : 2;
   uint16_t picks : 14;
 };
-PatternBlock design_spec[MAX_BLOCKS];
+PatternBlock design_blocks[MAX_BLOCKS];
 
 #define DESIGN_STORAGE_MAGIC   0x544C5431UL
 #define DESIGN_STORAGE_VERSION 2
@@ -92,7 +92,7 @@ const PatternBlock DEFAULT_SPEC[] = {
 const int DEFAULT_SPEC_COUNT = sizeof(DEFAULT_SPEC) / sizeof(DEFAULT_SPEC[0]); //number of element
 
 
-int spec_count = 0;
+int block_count = 0;
 struct PickEntry {
   uint32_t box     : 3;   // 1..4
   uint32_t set_pos : 14;  // 1..9999
@@ -367,14 +367,15 @@ char keypad_get_key_repeat() { return keypad_read(true);  }  // jogging
 
 /* ========================= DESIGN HANDLING ========================== */
 void design_load_default() {
-  spec_count = 0;
+  block_count = 0;
   for (int i = 0; i < DEFAULT_SPEC_COUNT && i < MAX_BLOCKS; i++)
-    design_spec[spec_count++] = DEFAULT_SPEC[i];
+    design_blocks[block_count++] = DEFAULT_SPEC[i];
 }
 
 int design_total_picks() {
   int sum = 0;
-  for (int i = 0; i < spec_count; i++) sum += design_spec[i].picks;
+  for (int i = 0; i < block_count; i++) 
+  sum += design_blocks[i].picks;
   return sum;
 }
 
@@ -392,9 +393,9 @@ bool design_save_flash() {
   DesignStorage stored = {};
   stored.magic = DESIGN_STORAGE_MAGIC;
   stored.version = DESIGN_STORAGE_VERSION;
-  stored.count = spec_count;
-  for (int i = 0; i < spec_count; i++)
-    stored.blocks[i] = design_spec[i];
+  stored.count = block_count;
+  for (int i = 0; i < block_count; i++)
+    stored.blocks[i] = design_blocks[i];
   stored.checksum = design_storage_checksum(stored);
 
   EEPROM.put(0, stored);
@@ -403,7 +404,7 @@ bool design_save_flash() {
     return false;
   }
   Serial.printf("[FLASH] Design saved (%d blocks, %d picks)\n",
-                spec_count, design_total_picks());
+                block_count, design_total_picks());
   return true;
 }
 
@@ -428,12 +429,12 @@ bool design_load_flash() {
 //    if (total > MAX_PICKS_TOTAL) return false;
   }
 
-  spec_count = stored.count;
-  for (int i = 0; i < spec_count; i++)
-    design_spec[i] = stored.blocks[i];
+  block_count = stored.count;
+  for (int i = 0; i < block_count; i++)
+    design_blocks[i] = stored.blocks[i];
 
   Serial.printf("[FLASH] Design loaded (%d blocks, %d picks)\n",
-                spec_count, design_total_picks());
+                block_count, design_total_picks());
   return true;
 }
 
@@ -445,10 +446,10 @@ bool decompress_pattern() {
 PickEntry get_pick(int pattern_index) {
   PickEntry entry = {1, 1, 1, 0};
   int start = 0;
-  for (int i = 0; i < spec_count; i++) {
-    int len = design_spec[i].picks;
+  for (int i = 0; i < block_count; i++) {
+    int len = design_blocks[i].picks;
     if (pattern_index < start + len) {     // Is pattern_index inside block i?
-      entry.box     = design_spec[i].box + 1;
+      entry.box     = design_blocks[i].box + 1;
       entry.set_pos = (pattern_index - start) + 1;
       entry.set_len = len;
       return entry;
@@ -467,11 +468,11 @@ int wrap_pick(int i) {
 
 void design_print_serial() {
   Serial.printf("\n--- DESIGN (%d blocks, %d picks) ---\n",
-                spec_count, design_total_picks());
-  for (int i = 0; i < spec_count; i++)
+                block_count, design_total_picks());
+  for (int i = 0; i < block_count; i++)
     Serial.printf("  Blk %2d : BOX %d x %3d picks  (%s)\n",
-                  i + 1, design_spec[i].box + 1, design_spec[i].picks,
-                  box_label(design_spec[i].box + 1 ));
+                  i + 1, design_blocks[i].box + 1, design_blocks[i].picks,
+                  box_label(design_blocks[i].box + 1 ));
   Serial.println("-----------------------------------");
 }
 
@@ -605,15 +606,15 @@ void program_design() {
   bool dirty = true;
   char line[LCD_COLS + 1];
 
-  int previous_count = spec_count;
+  int previous_count = block_count;
   PatternBlock previous_spec[MAX_BLOCKS];
-  for (int i = 0; i < previous_count; i++) previous_spec[i] = design_spec[i];
+  for (int i = 0; i < previous_count; i++) previous_spec[i] = design_blocks[i];
 
   digitalWrite(LED_A, LOW);
   digitalWrite(LED_B, LOW);
   display_box_number(-1);
 
-  spec_count = 0;
+  block_count = 0;
   Serial.println("\n[PROGRAM MODE] 1-4=box  0-9=picks  #=confirm  *=cancel");
 
   while (true) {
@@ -621,7 +622,7 @@ void program_design() {
       if (stage == ASK_BOX) {
         lcd_print_line(0, "-- PROGRAM DESIGN --");
         snprintf(line, sizeof(line), "Block %d of %d",
-                 spec_count + 1, MAX_BLOCKS);
+                 block_count + 1, MAX_BLOCKS);
         lcd_print_line(1, line);
         snprintf(line, sizeof(line), "Total picks: %d", design_total_picks());
         lcd_print_line(2, line);
@@ -644,11 +645,11 @@ void program_design() {
       if (k >= '1' && k <= '4') {
         box = k - '0'; picks = 0; stage = ASK_PICKS; dirty = true;
       } else if (k == '#') {
-        if (spec_count == 0) { ui_error("EMPTY - add a block"); dirty = true; }
+        if (block_count == 0) { ui_error("EMPTY - add a block"); dirty = true; }
         else break;
       } else if (k == '*') {
-        spec_count = previous_count;
-        for (int i = 0; i < spec_count; i++) design_spec[i] = previous_spec[i];
+        block_count = previous_count;
+        for (int i = 0; i < block_count; i++) design_blocks[i] = previous_spec[i];
         Serial.println("[PROGRAM MODE] cancelled -- previous design kept");
         lcd_print_line(0, "CANCELLED");
         lcd_print_line(1, "Previous design kept");
@@ -667,16 +668,16 @@ void program_design() {
       else if (k == '#') {
         if (picks == 0) {
           ui_error("Picks must be > 0");
-        } else if (spec_count >= MAX_BLOCKS) {
+        } else if (block_count >= MAX_BLOCKS) {
           ui_error("Block limit reached");
         // } else if (design_total_picks() + picks > MAX_PICKS_TOTAL) {
         //   snprintf(line, sizeof(line), "Over %d pick limit", MAX_PICKS_TOTAL);
         //   ui_error(line);
         } else {
-          design_spec[spec_count].box   = box - 1;
-          design_spec[spec_count].picks = picks;
-          spec_count++;
-          Serial.printf("  stored Blk %2d : BOX %d x %d\n", spec_count, box, picks);
+          design_blocks[block_count].box   = box - 1;
+          design_blocks[block_count].picks = picks;
+          block_count++;
+          Serial.printf("  stored Blk %2d : BOX %d x %d\n", block_count, box, picks);
           stage = ASK_BOX;
         }
         dirty = true;
@@ -692,7 +693,7 @@ void program_design() {
   if (!design_save_flash())
     lcd_print_line(3, "FLASH SAVE FAILED");
   lcd_print_line(0, "DESIGN LOADED");
-  snprintf(line, sizeof(line), "Blocks : %d", spec_count);
+  snprintf(line, sizeof(line), "Blocks : %d", block_count);
   lcd_print_line(1, line);
   snprintf(line, sizeof(line), "Picks  : %d", design_total_picks());
   lcd_print_line(2, line);
@@ -704,7 +705,7 @@ void program_design() {
 void design_view() {
   char line[LCD_COLS + 1];
   int page = 0;
-  int page_count = (spec_count + 1) / 2;
+  int page_count = (block_count + 1) / 2;
   if (page_count < 1) page_count = 1;
   bool dirty = true;
 
@@ -713,17 +714,17 @@ void design_view() {
       lcd_print_line(0, "-- CURRENT DESIGN --");
 
       int first = page * 2;
-      if (first < spec_count) {
+      if (first < block_count) {
         snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 1,
-                 design_spec[first].box + 1 , design_spec[first].picks);
+                 design_blocks[first].box + 1 , design_blocks[first].picks);
         lcd_print_line(1, line);
       } else {
         lcd_print_line(1, "");
       }
 
-      if (first + 1 < spec_count) {
+      if (first + 1 < block_count) {
         snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 2,
-                 design_spec[first + 1].box + 1, design_spec[first + 1].picks);
+                 design_blocks[first + 1].box + 1, design_blocks[first + 1].picks);
         lcd_print_line(2, line);
       } else {
         lcd_print_line(2, "");
@@ -899,7 +900,7 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
 
   bcd_init();
-  lcd_init();
+  //lcd_init();
   if (!lcd_init()) {
     for (int i = 0; i < 10; i++) {
       display_box_number(8);  delay(250);
@@ -907,7 +908,7 @@ void setup() {
     }
   }
   //i2c_scan();                  // tells you the real LCD address
-  eeprom_self_test();          // confirms the 24C32 is present AND writable (catches WP tied high)
+  //eeprom_self_test();          // confirms the 24C32 is present AND writable (catches WP tied high)
   if (!eeprom_self_test()) {
   lcd_print_line(0, "EEPROM FAILED");
   // Blink '9' on the 7-segment display:
@@ -936,7 +937,7 @@ void setup() {
   }
 
   Serial.printf("[SYSTEM] Decompressed: %d picks loaded.\n", total_picks);
-  Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
+  //Serial.println("[KEYS] B=back  A=fwd  0=goto 1  #=menu\n");
 
 
   if (runstate_load_latest()) {
