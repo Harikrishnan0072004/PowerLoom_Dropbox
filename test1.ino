@@ -438,11 +438,6 @@ bool design_load_flash() {
   return true;
 }
 
-bool decompress_pattern() {
-  total_picks = design_total_picks();
-  return total_picks > 0;
-}
-
 PickEntry get_pick(int pattern_index) {
   PickEntry entry = {1, 1, 1, 0};
   int start = 0;
@@ -730,9 +725,9 @@ void design_view() {
         lcd_print_line(2, "");
       }
 
-      snprintf(line, sizeof(line), "Pg %d/%d  B< A> *Back",
+     // snprintf(line, sizeof(line), "Pg %d/%d  B< A> *Back",
                page + 1, page_count);
-      lcd_print_line(3, line);
+     // lcd_print_line(3, line);
       dirty = false;
     }
 
@@ -751,7 +746,7 @@ void run_menu() {
       lcd_print_line(0, "-- MENU --");
       lcd_print_line(1, "1 Current design");
       lcd_print_line(2, "2 New design");
-      lcd_print_line(3, "3 (soon)   *=Back");
+     // lcd_print_line(3, "3 (soon)   *=Back");
       dirty = false;
     }
 
@@ -764,12 +759,13 @@ void run_menu() {
     }
     else if (k == '2') {
       program_design();
-      if (!decompress_pattern()) {
+      total_picks = design_total_picks();
+    if (total_picks <= 0) {
         lcd_print_line(0, "DESIGN ERROR");
         lcd_print_line(1, "Using default");
         delay(1200);
         design_load_default();
-        decompress_pattern();
+        total_picks = design_total_picks(); 
       }
       current_pick_index    = 0;
       picks_woven           = 0;
@@ -929,7 +925,8 @@ void setup() {
     Serial.println("[FLASH] No valid saved design; using default");
   }
 
-  if (!decompress_pattern()) {
+  total_picks = design_total_picks();
+  if (total_picks <= 0) {
     lcd_print_line(0, "DESIGN ERROR");
     lcd_print_line(1, "Empty or too long");
     Serial.println("[FATAL] Design invalid. Halting.");
@@ -961,16 +958,15 @@ void setup() {
 
 void loop() {
   
-  switch (machine_state) {
-    case ST_RUN: hb_pattern(40, 960);  break;   // quick blip
-  }
+  // switch (machine_state) {
+  //   case ST_RUN: hb_pattern(40, 960);  break;   // quick blip
+  // }
 
-  switch (machine_state) {
+switch (machine_state) {
 
-  /* ========================= STATE: RUN ============================ */
   case ST_RUN: {
    // Serial.printf("[%lu ms][IRQ pre-key] encoder_irq_state=%d\n", (unsigned long)millis(), encoder_irq_state);
-   
+       hb_pattern(40, 960);
        if (loom_running) {
            uint32_t now = millis();
            noInterrupts();
