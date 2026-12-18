@@ -4,6 +4,7 @@
 #include <string.h>
 //#define version 1 
 
+#define USE_LCD_16X2  1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
 #define ENCODER_SWITCH 19   
 #define BREAK_SENSOR   18  
 
@@ -30,9 +31,13 @@ const uint8_t BCD_PINS[4] = { 22, 26, 27, 28 };   // A, B, C, D  (A = LSB)
 #define LCD_BIT_EN 0x04
 #define LCD_BIT_BL 0x08          // backlight
 
-#define LCD_COLS 20
-#define LCD_ROWS 4
-
+#if USE_LCD_16X2 
+ #define LCD_COLS 16
+ #define LCD_ROWS 2
+#else
+ #define LCD_COLS 20
+ #define LCD_ROWS 4
+#endif
 /* --- 4x4 MATRIX KEYPAD --- */
 #define KP_ROWS 4
 #define KP_COLS 4
@@ -219,7 +224,8 @@ bool lcd_is_allowed_char(char c) {
   if (c >= 'A' && c <= 'Z') return true;
   if (c >= 'a' && c <= 'z') return true;
   if (c >= '0' && c <= '9') return true;
-  return strchr(" -/:*#+=><_?.()", c) != nullptr;
+  if (c == '\x01') return true;
+  return strchr(" []{}-/:*#+=><_?.()", c) != nullptr;
 }
 
 void lcd_command(uint8_t cmd) { lcd_send(cmd, false); }
@@ -232,13 +238,20 @@ void lcd_char(char c) {
   lcd_send((uint8_t)c, true);
 }
 
+char lcd_cache[LCD_ROWS][LCD_COLS];
+
 void lcd_clear() {
   lcd_command(0x01);
+  memset(lcd_cache, ' ', sizeof(lcd_cache));
   delay(2);
 }
 
 void lcd_set_cursor(uint8_t col, uint8_t row) {
+  #if USE_LCD_16X2
+  static const uint8_t row_offsets[] = { 0x00, 0x40 };
+  #else
   static const uint8_t row_offsets[] = { 0x00, 0x40, 0x14, 0x54 };
+  #endif
   if (row >= LCD_ROWS) row = LCD_ROWS - 1;
   lcd_command(0x80 | (col + row_offsets[row]));
 }
@@ -280,15 +293,38 @@ bool lcd_init() {
   lcd_command(0x28);   // 4-bit, 2-line, 5x8 font
   lcd_command(0x0C);   // display on, cursor off, blink off
   lcd_command(0x06);   // entry mode: increment, no shift
+  static const uint8_t lcd_glyph_tick[8] = {
+    0x00, 0x01, 0x03, 0x16, 0x1C, 0x08, 0x00, 0x00
+  };
+  lcd_command(0x40 | (1 << 3));
+  for (uint8_t i = 0; i < 8; i++) lcd_send(lcd_glyph_tick[i], true);
   lcd_clear();
   return true;
 }
 
 void lcd_print_line(uint8_t row, const char *str) {
-  lcd_set_cursor(0, row);
+  if (row >= LCD_ROWS) return;
+
+  char next[LCD_COLS];
   uint8_t i = 0;
-  while (str[i] != '\0' && i < LCD_COLS) { lcd_char(str[i]); i++; }
-  while (i < LCD_COLS) { lcd_char(' '); i++; }   // pad, so no ghosts
+  while (str[i] != '\0' && i < LCD_COLS) {
+    next[i] = lcd_is_allowed_char(str[i]) ? str[i] : ' ';
+    i++;
+  }
+  while (i < LCD_COLS) {
+    next[i] = ' ';
+    i++;
+  }
+
+  int last_col = -2;
+  for (uint8_t col = 0; col < LCD_COLS; col++) {
+    if (next[col] != lcd_cache[row][col]) {
+      if ((int)col != last_col + 1) lcd_set_cursor(col, row);
+      lcd_char(next[col]);
+      lcd_cache[row][col] = next[col];
+      last_col = col;
+    }
+  }
 }
 
 const char* box_label(int box) {
@@ -472,11 +508,13 @@ void design_print_serial() {
 }
 
 
+#if !USE_LCD_16X2
 void ui_error(const char *msg) {
   lcd_print_line(3, msg);
   Serial.printf("[INPUT REJECTED] %s\n", msg);
   delay(900);
 }
+#endif
 
 #define RUN_STATE_MAGIC       0x54524E31UL   // 'TRN1'
 #define RUN_STATE_SLOT_COUNT  ((EEPROM_TOTAL_BYTES / EEPROM_PAGE_BYTES) - 1)  // 127; last page = self-test scratch
@@ -593,6 +631,11 @@ bool runstate_load_latest() {
 }
 
 
+void update_outputs(int pattern_index);
+
+#if USE_LCD_16X2
+#include "lcd_16x2.h"
+#else
 enum EntryStage { ASK_BOX, ASK_PICKS };
 
 void program_design() {
@@ -726,7 +769,7 @@ void design_view() {
       }
 
      // snprintf(line, sizeof(line), "Pg %d/%d  B< A> *Back",
-               page + 1, page_count);
+              // page + 1, page_count);
      // lcd_print_line(3, line);
       dirty = false;
     }
@@ -806,6 +849,7 @@ void lcd_show_status(int pattern_index) {
   snprintf(line, sizeof(line), "NEXT BOX %d : %d", next_box, next_len);
   lcd_print_line(3, line);
 }
+#endif  // !USE_LCD_16X2
 void coil_pulse(uint8_t pin)   { digitalWrite(pin, HIGH); }
 void coil_release(uint8_t pin) { digitalWrite(pin, LOW);  }
 
@@ -872,6 +916,40 @@ void jog_pick(int delta) {
   mark_run_state_dirty();
   Serial.printf("[JOG %s] now at pick %d/%d (BOX %d)\n",
                 delta < 0 ? "BACK" : "FWD ",
+                current_pick_index + 1, total_picks,
+                get_pick(current_pick_index).box);
+
+  update_outputs(current_pick_index);
+}
+
+/* Jump to the start of the previous (-1) or next (+1) block in design_blocks[]. */
+void jog_block(int delta_blocks) {
+  if (block_count <= 0 || total_picks <= 0) return;
+
+  int cur_blk = 0;
+  int start = 0;
+  for (int i = 0; i < block_count; i++) {
+    int len = design_blocks[i].picks;
+    if (current_pick_index < start + len) {
+      cur_blk = i;
+      break;
+    }
+    start += len;
+  }
+
+  int target_blk = cur_blk + delta_blocks;
+  if (target_blk < 0) target_blk = block_count - 1;
+  else if (target_blk >= block_count) target_blk = 0;
+  int target_pick = 0;
+  for (int i = 0; i < target_blk; i++) {
+    target_pick += design_blocks[i].picks;
+  }
+
+  current_pick_index = target_pick;
+  mark_run_state_dirty();
+  Serial.printf("[JOG BLK %s] block %d/%d -> pick %d/%d (BOX %d)\n",
+                delta_blocks < 0 ? "L" : "R",
+                target_blk + 1, block_count,
                 current_pick_index + 1, total_picks,
                 get_pick(current_pick_index).box);
 
@@ -977,11 +1055,19 @@ switch (machine_state) {
       }
       static bool last_shown_running = false;
       bool running_now = loom_running;
-      if (running_now != last_shown_running) {
-          last_shown_running = running_now;
-          lcd_set_cursor(18, 0);
-          lcd_char(running_now ? 'R' : 'S');
-      }
+     if (running_now != last_shown_running) {
+      last_shown_running = running_now;
+      char rs = running_now ? 'R' : 'S';
+    #if USE_LCD_16X2
+      lcd_set_cursor(LCD_COLS - 1, 0);
+      lcd_char(rs);
+      lcd_cache[0][LCD_COLS - 1] = rs;
+    #else
+      lcd_set_cursor(LCD_COLS - 2, 0);
+      lcd_char(rs);
+      lcd_cache[0][LCD_COLS - 2] = rs;
+    #endif
+}
       char k = !loom_running ? keypad_get_key_repeat() : 0;
     
       if (k == '#') {
@@ -999,8 +1085,10 @@ switch (machine_state) {
              update_outputs(current_pick_index);
              break;
     }
-    else if (k == 'B') { jog_pick(-1); break; }   // B = decrement
-    else if (k == 'A') { jog_pick(+1); break; }   // A = increment
+    else if (k == 'B') { jog_pick(-1); break; }    // B = decrement pick
+    else if (k == 'A') { jog_pick(+1); break; }    // A = increment pick
+    else if (k == 'L') { jog_block(-1); break; }   // L = previous box block
+    else if (k == 'R') { jog_block(+1); break; }   // R = next box block
     else if (k == '0') {
       current_pick_index    = 0;
       mark_run_state_dirty();
