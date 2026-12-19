@@ -88,7 +88,8 @@ struct RunStateRecord {
   int32_t  pick_index;
   long     picks_woven;
   uint8_t  state;
-  uint8_t  _pad[3];
+  uint8_t  physical_box;
+  uint8_t  _pad[2];
   uint32_t checksum;
 };
 
@@ -109,7 +110,7 @@ int total_picks = 0;
 
 int  current_pick_index    = 0;
 long picks_woven           = 0;
-
+int  physical_box          = 1;
 volatile bool last_switch_state     = true;
 volatile bool break_fell = false;
 volatile int encoder_irq_state = 0;
@@ -583,7 +584,8 @@ bool runstate_save() {
   rec.pick_index  = current_pick_index;
   rec.picks_woven = picks_woven;
   rec.state       = (uint8_t)machine_state;
-  rec._pad[0] = rec._pad[1] = rec._pad[2] = 0;
+  rec.physical_box = (uint8_t)physical_box;
+  rec._pad[0] = rec._pad[1] = 0;
   rec.checksum    = runstate_checksum(rec);
 
   uint16_t addr = (uint16_t)(run_state_next_slot * EEPROM_PAGE_BYTES);
@@ -622,6 +624,7 @@ bool runstate_load_latest() {
 
   current_pick_index = best.pick_index;
   picks_woven         = best.picks_woven;
+  physical_box        = (best.physical_box >= 1 && best.physical_box <= 4)? best.physical_box : get_pick(current_pick_index).box;
   run_state_next_slot = (best_slot + 1) % RUN_STATE_SLOT_COUNT;
   run_state_next_seq  = best.seq + 1;
   Serial.printf("[EEPROM] resumed at pick %d, %ld woven (slot %lu, seq %lu)\n",
@@ -1024,8 +1027,9 @@ void setup() {
   } else {
     current_pick_index = 0;
     picks_woven         = 0;
+    physical_box       = get_pick(current_pick_index).box;
   }
-
+ // physical_box = get_pick(current_pick_index).box;
   machine_state          = ST_RUN;
   last_switch_state       = digitalRead(ENCODER_SWITCH);
   attachInterrupt(digitalPinToInterrupt(BREAK_SENSOR), break_isr, FALLING);
@@ -1115,24 +1119,24 @@ switch (machine_state) {
         //delay(30);                                  // crude debounce
   if (digitalRead(ENCODER_SWITCH) == LOW) {
         Serial.printf(" High to low\n");
-        int completed_index = current_pick_index;
-        int completed_box = get_pick(completed_index).box;
-        bool block_complete =
-            get_pick(completed_index).set_pos == get_pick(completed_index).set_len;
+       // int completed_index = current_pick_index;
+       // int completed_box = get_pick(completed_index).box;
+        //bool block_complete =
+      // get_pick(completed_index).set_pos == get_pick(completed_index).set_len;
 
         current_pick_index = wrap_pick(current_pick_index + 1);
         picks_woven++;
         mark_run_state_dirty(); 
         Serial.printf("Pick complete | %d/%d\n",
                       current_pick_index + 1, total_picks);
-        if (block_complete) {
-            Serial.printf("box change\n");
+     //   if (block_complete) {
             int next_box = get_pick(current_pick_index).box;
-            // coil_release(LED_A);
-            // coil_release(LED_B);
-            if (next_box != completed_box)
-                 coil_apply_transition(completed_box, next_box);
-        }
+            if (next_box != physical_box){
+                 Serial.printf("box change\n");
+                 coil_apply_transition(physical_box, next_box);
+                 physical_box = next_box;
+           }
+      //  }
         update_outputs(current_pick_index);
       }
     }  else if (last_switch_state == false && cur == true) {
@@ -1145,8 +1149,14 @@ switch (machine_state) {
   }
 }
 
-  if (run_state_dirty) {
-    if (runstate_save()) run_state_dirty = false;
-    // else: left dirty, retried next loop() pass
+  static uint8_t eeprom_fail_count = 0;
+  if (run_state_dirty && eeprom_fail_count < 5) {
+    if (runstate_save()) {
+      run_state_dirty = false;
+      eeprom_fail_count = 0;
+    } else if (++eeprom_fail_count >= 5) {
+      run_state_dirty = false;
+      Serial.println("[EEPROM] 5 consecutive save failures; giving up");
+    }
   }
 }
