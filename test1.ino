@@ -1124,8 +1124,10 @@ switch (machine_state) {
         //bool block_complete =
       // get_pick(completed_index).set_pos == get_pick(completed_index).set_len;
 
-        current_pick_index = wrap_pick(current_pick_index + 1);
-        picks_woven++;
+        if (get_pick(current_pick_index).box == physical_box) {
+          current_pick_index = wrap_pick(current_pick_index + 1);
+          picks_woven++;
+        }
         mark_run_state_dirty(); 
         Serial.printf("Pick complete | %d/%d\n",
                       current_pick_index + 1, total_picks);
