@@ -5,8 +5,8 @@
 //#define version 1 
 
 #define USE_LCD_16X2  1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
-#define ENCODER_SWITCH 19   
-#define BREAK_SENSOR   18  
+#define ENCODER_SWITCH 18   
+#define BREAK_SENSOR   19  
 
 #define LED_A          14   
 #define LED_B          15  
