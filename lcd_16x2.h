@@ -562,6 +562,8 @@ void run_menu() {
       }
       current_pick_index = 0;
       picks_woven        = 0;
+     physical_box       = get_pick(current_pick_index).box;
+      coil_charge        = false;
       last_switch_state  = digitalRead(ENCODER_SWITCH);
       mark_run_state_dirty();
       update_outputs(current_pick_index);

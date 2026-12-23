@@ -4,7 +4,8 @@
 #include <string.h>
 //#define version 1 
 
-#define USE_LCD_16X2  1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
+#define USE_LCD_16X2     1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
+#define USE_RTC_STORAGE  0   // 1 = DS1307 RTC SRAM (rtc_storage.h), 0 = 24C32 EEPROM
 #define ENCODER_SWITCH 18   
 #define BREAK_SENSOR   19  
 
@@ -18,13 +19,17 @@ const uint8_t BCD_PINS[4] = { 22, 26, 27, 28 };   // A, B, C, D  (A = LSB)
 #define I2C_BUS  Wire1          // GP6/GP7 are i2c1, NOT i2c0
 #define I2C_SDA  6
 #define I2C_SCL  7
-#define I2C_HZ   400000UL
 #define LCD_ADDR 0x27            // some backpacks are 0x3F. SCAN IT.
 
-
-#define EEPROM_I2C_ADDR    0x50
-#define EEPROM_PAGE_BYTES  32     // 24C32 page size -- writes must not cross this
-#define EEPROM_TOTAL_BYTES 4096   // 24C32 = 32Kbit
+#if USE_RTC_STORAGE
+ #define I2C_HZ       100000UL  // DS1307 max I2C clock is 100 kHz
+ #define RTC_I2C_ADDR 0x68
+#else
+ #define I2C_HZ             400000UL
+ #define EEPROM_I2C_ADDR    0x50
+ #define EEPROM_PAGE_BYTES  32     // 24C32 page size -- writes must not cross this
+ #define EEPROM_TOTAL_BYTES 4096   // 24C32 = 32Kbit
+#endif
 
 #define LCD_BIT_RS 0x01
 #define LCD_BIT_RW 0x02
@@ -89,7 +94,8 @@ struct RunStateRecord {
   long     picks_woven;
   uint8_t  state;
   uint8_t  physical_box;
-  uint8_t  _pad[2];
+  uint8_t  coil_charge;
+  uint8_t  _pad;
   uint32_t checksum;
 };
 
@@ -107,7 +113,10 @@ struct PickEntry {
 };
 // PickEntry SHUTTLE_PICKS[MAX_PICKS_TOTAL];
 int total_picks = 0;
-
+bool     coil_discharge_pending = false;
+uint32_t coil_discharge_ms      = 0;
+#define  COIL_DISCHARGE_CONFIRM_MS 2000
+bool coil_charge           = false;
 int  current_pick_index    = 0;
 long picks_woven           = 0;
 int  physical_box          = 1;
@@ -517,15 +526,19 @@ void ui_error(const char *msg) {
 }
 #endif
 
+bool     run_state_dirty     = false;
+
+void mark_run_state_dirty() { run_state_dirty = true; }
+
+#if USE_RTC_STORAGE
+#include "rtc_storage.h"
+#else
 #define RUN_STATE_MAGIC       0x54524E31UL   // 'TRN1'
 #define RUN_STATE_SLOT_COUNT  ((EEPROM_TOTAL_BYTES / EEPROM_PAGE_BYTES) - 1)  // 127; last page = self-test scratch
 #define RUN_STATE_TEST_ADDR   (RUN_STATE_SLOT_COUNT * EEPROM_PAGE_BYTES)      // 4064
 
 uint32_t run_state_next_slot = 0;
 uint32_t run_state_next_seq  = 1;
-bool     run_state_dirty     = false;
-
-void mark_run_state_dirty() { run_state_dirty = true; }
 
 bool eeprom_write_page(uint16_t addr, const uint8_t *data, uint8_t len) {
   I2C_BUS.beginTransmission(EEPROM_I2C_ADDR);
@@ -585,7 +598,8 @@ bool runstate_save() {
   rec.picks_woven = picks_woven;
   rec.state       = (uint8_t)machine_state;
   rec.physical_box = (uint8_t)physical_box;
-  rec._pad[0] = rec._pad[1] = 0;
+  rec.coil_charge  = coil_charge ? 1 : 0;
+  rec._pad = 0;
   rec.checksum    = runstate_checksum(rec);
 
   uint16_t addr = (uint16_t)(run_state_next_slot * EEPROM_PAGE_BYTES);
@@ -625,6 +639,7 @@ bool runstate_load_latest() {
   current_pick_index = best.pick_index;
   picks_woven         = best.picks_woven;
   physical_box        = (best.physical_box >= 1 && best.physical_box <= 4)? best.physical_box : get_pick(current_pick_index).box;
+  coil_charge         = (best.coil_charge != 0);
   run_state_next_slot = (best_slot + 1) % RUN_STATE_SLOT_COUNT;
   run_state_next_seq  = best.seq + 1;
   Serial.printf("[EEPROM] resumed at pick %d, %ld woven (slot %lu, seq %lu)\n",
@@ -632,6 +647,7 @@ bool runstate_load_latest() {
                 (unsigned long)best_slot, (unsigned long)best.seq);
   return true;
 }
+#endif  // USE_RTC_STORAGE
 
 
 void update_outputs(int pattern_index);
@@ -815,6 +831,7 @@ void run_menu() {
       }
       current_pick_index    = 0;
       picks_woven           = 0;
+      coil_charge           = false; 
       last_switch_state     = digitalRead(ENCODER_SWITCH);
       mark_run_state_dirty();
       update_outputs(current_pick_index);
@@ -971,7 +988,7 @@ void setup() {
 
   pinMode(LED_A, OUTPUT);
   pinMode(LED_B, OUTPUT);
-  pinMode(ENCODER_SWITCH, INPUT_PULLUP);
+  pinMode(ENCODER_SWITCH, INPUT);
   pinMode(BREAK_SENSOR, INPUT_PULLUP);
   encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? 1 : 0;
   attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
@@ -986,14 +1003,19 @@ void setup() {
   }
   //i2c_scan();                  // tells you the real LCD address
   //eeprom_self_test();          // confirms the 24C32 is present AND writable (catches WP tied high)
+#if USE_RTC_STORAGE
+  if (!runstate_self_test()) {
+    lcd_print_line(0, "RTC FAILED");
+#else
   if (!eeprom_self_test()) {
-  lcd_print_line(0, "EEPROM FAILED");
-  // Blink '9' on the 7-segment display:
-  for (int i = 0; i < 10; i++) {
-    display_box_number(9);  delay(250);
-    display_box_number(-1); delay(250);
-  }
-} 
+    lcd_print_line(0, "EEPROM FAILED");
+#endif
+    // Blink '9' on the 7-segment display:
+    for (int i = 0; i < 10; i++) {
+      display_box_number(9);  delay(250);
+      display_box_number(-1); delay(250);
+    }
+  } 
  keypad_init();
 
   Serial.println("\n=================================================");
@@ -1020,14 +1042,32 @@ void setup() {
 
   if (runstate_load_latest()) {
     if (current_pick_index < 0 || current_pick_index >= total_picks) {
+#if USE_RTC_STORAGE
+      Serial.println("[RTC] saved pick index doesn't fit this design; resetting to pick 1");
+#else
       Serial.println("[EEPROM] saved pick index doesn't fit this design; resetting to pick 1");
-      current_pick_index = 0;
+#endif
+       current_pick_index = 0;
       picks_woven        = 0;
+      physical_box       = get_pick(current_pick_index).box;
+      coil_charge        = false;
+       Serial.printf("status of coil_change at boot %d\n",coil_charge);
+    } else if (coil_charge) {
+      current_pick_index = wrap_pick(current_pick_index - 1);
+      if (picks_woven > 0) picks_woven--;
+      physical_box = get_pick(current_pick_index).box;
+      coil_charge  = false;
+      Serial.printf("[RECOVERY] coil_charge=true at boot -- 1 pick back -> pick %d (BOX %d)\n",
+                    current_pick_index + 1, physical_box);
+      if (!runstate_save()) {
+        mark_run_state_dirty();
+      }
     }
   } else {
     current_pick_index = 0;
     picks_woven         = 0;
     physical_box       = get_pick(current_pick_index).box;
+    coil_charge        = false;
   }
  // physical_box = get_pick(current_pick_index).box;
   machine_state          = ST_RUN;
@@ -1082,6 +1122,10 @@ switch (machine_state) {
           if (digitalRead(ENCODER_SWITCH) == HIGH) {
               coil_release(LED_A);
               coil_release(LED_B);
+          if (coil_charge) {
+                coil_charge = false;
+                mark_run_state_dirty();
+              }
             }
             last_switch_state     = digitalRead(ENCODER_SWITCH);
              Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
@@ -1119,6 +1163,7 @@ switch (machine_state) {
         //delay(30);                                  // crude debounce
   if (digitalRead(ENCODER_SWITCH) == LOW) {
         Serial.printf(" High to low\n");
+        coil_discharge_pending = false;
        // int completed_index = current_pick_index;
        // int completed_box = get_pick(completed_index).box;
         //bool block_complete =
@@ -1137,6 +1182,8 @@ switch (machine_state) {
                  Serial.printf("box change\n");
                  coil_apply_transition(physical_box, next_box);
                  physical_box = next_box;
+                 coil_charge = true;
+                 Serial.printf("status of coil_change after coil on  %d\n",coil_charge);
            }
       //  }
         update_outputs(current_pick_index);
@@ -1145,12 +1192,23 @@ switch (machine_state) {
         Serial.printf("low to High\n");
         coil_release(LED_A);
         coil_release(LED_B);
+                if (coil_charge) {
+          coil_charge = false;
+          coil_discharge_pending = true;
+          coil_discharge_ms = millis();
+          Serial.printf("status of coil_change after coil off  %d\n", coil_charge);
+        }
     }
     last_switch_state = cur;
     break;
   }
 }
-
+  if (coil_discharge_pending &&
+      (uint32_t)(millis() - coil_discharge_ms) >= COIL_DISCHARGE_CONFIRM_MS) {
+    coil_discharge_pending = false;
+    mark_run_state_dirty();
+    Serial.println("[COIL] discharge confirmed -> saving coil_charge=0");
+  }
   static uint8_t eeprom_fail_count = 0;
   if (run_state_dirty && eeprom_fail_count < 5) {
     if (runstate_save()) {
@@ -1158,7 +1216,11 @@ switch (machine_state) {
       eeprom_fail_count = 0;
     } else if (++eeprom_fail_count >= 5) {
       run_state_dirty = false;
+#if USE_RTC_STORAGE
+      Serial.println("[RTC] 5 consecutive save failures; giving up");
+#else
       Serial.println("[EEPROM] 5 consecutive save failures; giving up");
+#endif
     }
   }
 }
