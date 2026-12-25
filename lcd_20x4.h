@@ -134,7 +134,7 @@ void design_view() {
 
      // snprintf(line, sizeof(line), "Pg %d/%d  B< A> *Back",
               // page + 1, page_count);
-     // lcd_print_line(3, line);
+      lcd_print_line(3, "");
       dirty = false;
     }
 
@@ -153,7 +153,7 @@ void run_menu() {
       lcd_print_line(0, "-- MENU --");
       lcd_print_line(1, "1 Current design");
       lcd_print_line(2, "2 New design");
-     // lcd_print_line(3, "3 (soon)   *=Back");
+      lcd_print_line(3, "3 (soon)   *=Back");
       dirty = false;
     }
 
@@ -182,10 +182,10 @@ void run_menu() {
       update_outputs(current_pick_index);
       return;
     }
-    // else if (k == '3') {
-    //   ui_error("Coming soon");
-    //   dirty = true;
-    // }
+    else if (k == '3') {
+      ui_error("Coming soon");
+      dirty = true;
+    }
   }
 }
 

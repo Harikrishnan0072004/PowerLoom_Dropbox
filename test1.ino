@@ -4,7 +4,7 @@
 #include <string.h>
 //#define version 1 
 
-#define USE_LCD_16X2     0   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
+#define USE_LCD_16X2     1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
 #define USE_RTC_STORAGE  1   // 1 = DS1307 RTC SRAM (rtc_storage.h), 0 = 24C32 EEPROM
 #define ENCODER_SWITCH 18   
 #define BREAK_SENSOR   19  
@@ -118,6 +118,8 @@ bool     coil_discharge_pending = false;
 uint32_t coil_discharge_ms      = 0;
 #define  COIL_DISCHARGE_CONFIRM_MS 2000
 bool coil_charge           = false;
+#define  COIL_MAX_ON_MS    5000UL
+
 int  current_pick_index    = 0;
 long picks_woven           = 0;
 int  physical_box          = 1;
@@ -983,7 +985,7 @@ switch (machine_state) {
       lcd_cache[0][LCD_COLS - 2] = rs;
     #endif
 }
-      char k = !loom_running ? keypad_get_key_repeat() : 0;
+      char k = (!loom_running && !coil_charge) ? keypad_get_key_repeat() : 0;
     
       if (k == '#') {
           run_menu();
@@ -1074,6 +1076,21 @@ switch (machine_state) {
     break;
   }
 }
+if (coil_charge) {
+  uint32_t edge_ms;
+  noInterrupts();
+  edge_ms = last_encoder_edge_ms;
+  interrupts();
+if (coil_charge && (uint32_t)(millis() - edge_ms) >= COIL_MAX_ON_MS) {
+    coil_release(LED_A);
+    coil_release(LED_B);
+    coil_charge = false;
+    coil_discharge_pending = false;
+    mark_run_state_dirty();
+    Serial.println("[SAFETY] Coil ON > 5s (encoder stuck?) -> coils OFF");
+    ui_error("ENC STUCK! COIL");
+    update_outputs(current_pick_index);
+  }}
   if (coil_discharge_pending &&
       (uint32_t)(millis() - coil_discharge_ms) >= COIL_DISCHARGE_CONFIRM_MS) {
     coil_discharge_pending = false;
