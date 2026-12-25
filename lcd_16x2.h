@@ -229,8 +229,8 @@ static bool lcd16_edit_design(bool load_existing, int start_row) {
   PatternBlock previous_spec[MAX_BLOCKS];
   for (int i = 0; i < previous_count; i++) previous_spec[i] = design_blocks[i];
 
-  digitalWrite(LED_A, LOW);
-  digitalWrite(LED_B, LOW);
+  digitalWrite(COIL_A, LOW);
+  digitalWrite(COIL_B, LOW);
   display_box_number(-1);
 
   int row_count = 0;
