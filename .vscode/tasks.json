@@ -13,6 +13,24 @@
         "-I.",
         "PowerLoom_Dropbox.ino"
       ],
+      "group": "test",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "type": "shell",
+      "label": "Run Unit Tests",
+      "command": "g++",
+      "args": [
+        "-std=c++17",
+        "-Wall",
+        "-Wextra",
+        "-I.",
+        "test_powerloom.cpp",
+        "-o",
+        "test_powerloom.exe",
+        ";",
+        "./test_powerloom.exe"
+      ],
       "group": {
         "kind": "test",
         "isDefault": true
