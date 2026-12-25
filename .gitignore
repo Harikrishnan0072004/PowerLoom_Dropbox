@@ -1,4 +1,5 @@
 **/build/
+**/build_rp2040/
 *.bin
 *.map
 *.elf

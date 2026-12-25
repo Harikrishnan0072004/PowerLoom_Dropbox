@@ -5,5 +5,8 @@
 	"editor.formatOnSave": true,
 	"C_Cpp.formatting": "clangFormat",
 	"C_Cpp.clang_format_style": "file",
-	"files.eol": "\n"
+	"files.eol": "\n",
+	"C_Cpp.codeAnalysis.runAutomatically": true,
+	"C_Cpp.default.cppStandard": "c++17",
+	"C_Cpp.default.compilerPath": "g++"
 }
