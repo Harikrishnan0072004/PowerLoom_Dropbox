@@ -87,9 +87,9 @@ static bool lcd16_design_view()
 			if (first < block_count)
 			{
 				snprintf(line, sizeof(line), "S%d BOX%d - %d",
-						 first + 1,
-						 design_blocks[first].box + 1,
-						 design_blocks[first].picks);
+					 first + 1,
+					 design_blocks[first].box + 1,
+					 design_blocks[first].picks);
 				lcd_print_line(0, line);
 			}
 			else
@@ -100,9 +100,9 @@ static bool lcd16_design_view()
 			if (first + 1 < block_count)
 			{
 				snprintf(line, sizeof(line), "S%d BOX%d - %d",
-						 first + 2,
-						 design_blocks[first + 1].box + 1,
-						 design_blocks[first + 1].picks);
+					 first + 2,
+					 design_blocks[first + 1].box + 1,
+					 design_blocks[first + 1].picks);
 				lcd_print_line(1, line);
 			}
 			else
@@ -160,8 +160,8 @@ static void lcd16_draw_edit_line(uint8_t row, int block_num, const Lcd16EditRow 
 }
 
 static void lcd16_draw_edit_window(const Lcd16EditRow *rows, int row_count,
-								   int top_row, int cur_row,
-								   bool cursor_on_box, uint8_t cursor_index)
+				   int top_row, int cur_row,
+				   bool cursor_on_box, uint8_t cursor_index)
 {
 	lcd16_draw_edit_line(0, top_row + 1, &rows[top_row]);
 	if (top_row + 1 < row_count)
@@ -227,9 +227,9 @@ static void lcd16_load_row_from_block(Lcd16EditRow &dst, const PatternBlock &src
 #define LCD16_EDIT_TIMEOUT_MS 180000UL // 3 minutes inactivity auto-save
 
 static bool lcd16_try_commit_rows(const Lcd16EditRow *rows, int row_count,
-								  int &cur_row, int &top_row,
-								  bool &cursor_on_box, uint8_t &cursor_index,
-								  bool show_errors)
+				  int &cur_row, int &top_row,
+				  bool &cursor_on_box, uint8_t &cursor_index,
+				  bool show_errors)
 {
 	int last_used = row_count - 1;
 	while (last_used >= 0 && lcd16_row_is_blank(rows[last_used]))
@@ -341,14 +341,14 @@ static bool lcd16_edit_design(bool load_existing, int start_row)
 		if (dirty)
 		{
 			lcd16_draw_edit_window(rows, row_count, top_row, cur_row,
-								   cursor_on_box, cursor_index);
+					       cursor_on_box, cursor_index);
 			dirty = false;
 		}
 
 		if ((uint32_t)(millis() - last_activity_ms) >= LCD16_EDIT_TIMEOUT_MS)
 		{
 			if (lcd16_try_commit_rows(rows, row_count, cur_row, top_row,
-									  cursor_on_box, cursor_index, false))
+						  cursor_on_box, cursor_index, false))
 			{
 				Serial.println("[PROGRAM MODE 16x2] 3-min inactivity -- auto-saving entered design");
 				break;
@@ -523,8 +523,8 @@ static bool lcd16_edit_design(bool load_existing, int start_row)
 					}
 				}
 				while (row_count > 1 &&
-					   lcd16_row_is_blank(rows[row_count - 1]) &&
-					   lcd16_row_is_blank(rows[row_count - 2]))
+				       lcd16_row_is_blank(rows[row_count - 1]) &&
+				       lcd16_row_is_blank(rows[row_count - 2]))
 				{
 					row_count--;
 				}
@@ -596,7 +596,7 @@ static bool lcd16_edit_design(bool load_existing, int start_row)
 			}
 
 			if (!lcd16_try_commit_rows(rows, row_count, cur_row, top_row,
-									   cursor_on_box, cursor_index, true))
+						   cursor_on_box, cursor_index, true))
 			{
 				dirty = true;
 				continue;
@@ -613,7 +613,7 @@ static bool lcd16_edit_design(bool load_existing, int start_row)
 		for (int i = 0; i < block_count; i++)
 		{
 			if (design_blocks[i].box != previous_spec[i].box ||
-				design_blocks[i].picks != previous_spec[i].picks)
+			    design_blocks[i].picks != previous_spec[i].picks)
 			{
 				design_changed = true;
 				break;
@@ -667,8 +667,8 @@ static void lcd16_draw_menu(int selected)
 	for (int row = 0; row < LCD_ROWS; row++)
 	{
 		snprintf(line, sizeof(line), "%c%s",
-				 row == selected ? '>' : ' ',
-				 labels[row]);
+			 row == selected ? '>' : ' ',
+			 labels[row]);
 		lcd_print_line((uint8_t)row, line);
 	}
 }
