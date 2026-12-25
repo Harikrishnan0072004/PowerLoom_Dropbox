@@ -545,11 +545,12 @@ void run_menu() {
         t0 = millis();
         dirty = true;
       }
-    } else if (k == '3') {
-      ui_error("Coming soon");
-      t0 = millis();
-      dirty = true;
-    }
+    } 
+    // else if (k == '3') {
+    //   ui_error("Coming soon");
+    //   t0 = millis();
+    //   dirty = true;
+    // }
 
     if (design_updated) {
       total_picks = design_total_picks();

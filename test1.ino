@@ -5,7 +5,7 @@
 //#define version 1 
 
 #define USE_LCD_16X2     1   // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
-#define USE_RTC_STORAGE  0   // 1 = DS1307 RTC SRAM (rtc_storage.h), 0 = 24C32 EEPROM
+#define USE_RTC_STORAGE  1   // 1 = DS1307 RTC SRAM (rtc_storage.h), 0 = 24C32 EEPROM
 #define ENCODER_SWITCH 18   
 #define BREAK_SENSOR   19  
 
@@ -285,8 +285,9 @@ bool lcd_init() {
   I2C_BUS.setClock(I2C_HZ);
   // Test if LCD is responding before sending LCD setup commands
   I2C_BUS.beginTransmission(LCD_ADDR);
-  if (I2C_BUS.endTransmission() != 0) {
-    Serial.printf("[LCD] self-test FAILED: no ACK at 0x%02X -- check wiring/address\n", LCD_ADDR);
+  uint8_t err = I2C_BUS.endTransmission();
+  if (err != 0) {
+    Serial.printf("[LCD] self-test FAILED(err=%u): no ACK at 0x%02X  \n",err, LCD_ADDR);
     return false;
   }
   Serial.printf("[LCD] self-test OK (0x%02X present)\n", LCD_ADDR);
@@ -309,8 +310,27 @@ bool lcd_init() {
   lcd_command(0x40 | (1 << 3));
   for (uint8_t i = 0; i < 8; i++) lcd_send(lcd_glyph_tick[i], true);
   lcd_clear();
+
+#if defined(USE_LCD_16X2) && USE_LCD_16X2
+  static const uint8_t row_offsets[2] = {0x00, 0x40};
+  const uint8_t rows = 2, cols = 16;
+#else
+  static const uint8_t row_offsets[4] = {0x00, 0x40, 0x14, 0x54};
+  const uint8_t rows = 4, cols = 20;
+#endif
+
+  for (uint8_t row = 0; row < rows; row++) {
+    lcd_command(0x80 | row_offsets[row]); // Move cursor to start of row
+    for (uint8_t col = 0; col < cols; col++) {
+      lcd_send(0xFF, true);               // 0xFF = solid 5x8 block character
+    }
+  }
+
+  delay(1500);  // Keep all blocks lit for 500ms
+  lcd_clear(); // Clear screen before normal program text starts
   return true;
 }
+
 
 void lcd_print_line(uint8_t row, const char *str) {
   if (row >= LCD_ROWS) return;
@@ -837,10 +857,10 @@ void run_menu() {
       update_outputs(current_pick_index);
       return;
     }
-    else if (k == '3') {
-      ui_error("Coming soon");
-      dirty = true;
-    }
+    // else if (k == '3') {
+    //   ui_error("Coming soon");
+    //   dirty = true;
+    // }
   }
 }
 
@@ -1003,19 +1023,28 @@ void setup() {
   }
   //i2c_scan();                  // tells you the real LCD address
   //eeprom_self_test();          // confirms the 24C32 is present AND writable (catches WP tied high)
+  bool storage_ok = false;
 #if USE_RTC_STORAGE
-  if (!runstate_self_test()) {
+  storage_ok = runstate_self_test();
+  if (storage_ok) {
+    lcd_print_line(0, "RTC OK");
+    delay(1000);
+  } else {
     lcd_print_line(0, "RTC FAILED");
+  }
 #else
-  if (!eeprom_self_test()) {
+  storage_ok = eeprom_self_test();
+  if (!storage_ok) {
     lcd_print_line(0, "EEPROM FAILED");
+  }
 #endif
+  if (!storage_ok) {
     // Blink '9' on the 7-segment display:
     for (int i = 0; i < 10; i++) {
       display_box_number(9);  delay(250);
       display_box_number(-1); delay(250);
     }
-  } 
+  }
  keypad_init();
 
   Serial.println("\n=================================================");
