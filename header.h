@@ -23,23 +23,17 @@
 #endif
 
 #include "config.h"
+#include "pins.h"
 
 #define DESIGN_STORAGE_MAGIC 0x544C5431UL
 #define DESIGN_STORAGE_VERSION 2
 #define COIL_DISCHARGE_CONFIRM_MS 2000
 #define COIL_MAX_ON_MS 5000UL
-#define ENCODER_SWITCH 18
-#define BREAK_SENSOR 19
-
-#define COIL_A 14
-#define COIL_B 15
 
 #define BCD_BLANK 15
 
 /* ============================ I2C & DISPLAY =========================== */
 #define I2C_BUS Wire1 // GP6/GP7 are i2c1, NOT i2c0
-#define I2C_SDA 6
-#define I2C_SCL 7
 #define LCD_ADDR 0x27 // Default LCD I2C address
 
 #if USE_RTC_STORAGE

@@ -34,7 +34,7 @@ void program_design()
 			{
 				lcd_print_line(0, "-- PROGRAM DESIGN --");
 				snprintf(line, sizeof(line), "Block %d of %d",
-					 block_count + 1, MAX_BLOCKS);
+						 block_count + 1, MAX_BLOCKS);
 				lcd_print_line(1, line);
 				snprintf(line, sizeof(line), "Total picks: %d", design_total_picks());
 				lcd_print_line(2, line);
@@ -175,7 +175,7 @@ void design_view()
 			if (first < block_count)
 			{
 				snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 1,
-					 design_blocks[first].box + 1, design_blocks[first].picks);
+						 design_blocks[first].box + 1, design_blocks[first].picks);
 				lcd_print_line(1, line);
 			}
 			else
@@ -186,7 +186,7 @@ void design_view()
 			if (first + 1 < block_count)
 			{
 				snprintf(line, sizeof(line), "B%02d Box%d x %3d", first + 2,
-					 design_blocks[first + 1].box + 1, design_blocks[first + 1].picks);
+						 design_blocks[first + 1].box + 1, design_blocks[first + 1].picks);
 				lcd_print_line(2, line);
 			}
 			else
@@ -255,7 +255,7 @@ void run_menu()
 			current_pick_index = 0;
 			picks_woven = 0;
 			coil_charge = false;
-			last_switch_state = digitalRead(ENCODER_SWITCH);
+			last_switch_state = digitalRead(COIL_CONTROL_SENSOR);
 			mark_run_state_dirty();
 			update_outputs(current_pick_index);
 			return;
@@ -279,11 +279,11 @@ void lcd_show_status(int pattern_index)
 	lcd_print_line(0, line);
 
 	snprintf(line, sizeof(line), "SET  %3d/%-3d",
-		 get_pick(pattern_index).set_pos, get_pick(pattern_index).set_len);
+			 get_pick(pattern_index).set_pos, get_pick(pattern_index).set_len);
 	lcd_print_line(1, line);
 
 	snprintf(line, sizeof(line), "PICK %3d/%-3d",
-		 pattern_index + 1, total_picks);
+			 pattern_index + 1, total_picks);
 	lcd_print_line(2, line);
 
 	int remaining_in_block = get_pick(pattern_index).set_len - get_pick(pattern_index).set_pos;

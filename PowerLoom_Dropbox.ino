@@ -1,16 +1,11 @@
 #include "config.h"
 #include "header.h"
 
-const uint8_t kp_rows_pins[KP_ROWS] = {13, 11, 9, 8};
-const uint8_t kp_col_pins[KP_COLS] = {20, 21, 12, 10};
 const char keymap[KP_ROWS][KP_COLS] = {
 	{'1', '2', '3', '4'},
 	{'5', '6', '7', '8'},
 	{'9', '0', '*', 'L'},
 	{'B', 'R', '#', 'A'}};
-
-// BCD pins for box display
-const uint8_t bcd_pins[4] = {22, 26, 27, 28}; // A, B, C, D  (A = LSB)
 PatternBlock design_blocks[MAX_BLOCKS];
 const size_t design_storage_bytes = sizeof(DesignStorage);
 const PatternBlock default_spec[] = {
@@ -41,7 +36,7 @@ void encoder_isr()
 {
 	last_encoder_edge_ms = millis();
 	loom_running = true;
-	if (digitalRead(ENCODER_SWITCH) == LOW)
+	if (digitalRead(COIL_CONTROL_SENSOR) == LOW)
 	{
 		// Sensor Entry
 		encoder_irq_state = true;
@@ -367,9 +362,9 @@ void keypad_init()
 {
 	for (int r = 0; r < KP_ROWS; r++)
 	{
-		pinMode(kp_rows_pins[r], OUTPUT);
-		digitalWrite(kp_rows_pins[r], LOW); // latch a 0 in the output reg
-		pinMode(kp_rows_pins[r], INPUT);	// then float it
+		pinMode(kp_row_pins[r], OUTPUT);
+		digitalWrite(kp_row_pins[r], LOW); // latch a 0 in the output reg
+		pinMode(kp_row_pins[r], INPUT);	// then float it
 	}
 	for (int c = 0; c < KP_COLS; c++)
 		pinMode(kp_col_pins[c], INPUT_PULLUP); // idle HIGH
@@ -379,17 +374,17 @@ char keypad_scan_raw()
 {
 	for (int r = 0; r < KP_ROWS; r++)
 	{
-		pinMode(kp_rows_pins[r], OUTPUT); // direction IS the enable
+		pinMode(kp_row_pins[r], OUTPUT); // direction IS the enable
 		delayMicroseconds(5);
 		for (int c = 0; c < KP_COLS; c++)
 		{
 			if (digitalRead(kp_col_pins[c]) == LOW)
 			{
-				pinMode(kp_rows_pins[r], INPUT);
+				pinMode(kp_row_pins[r], INPUT);
 				return keymap[r][c];
 			}
 		}
-		pinMode(kp_rows_pins[r], INPUT);
+		pinMode(kp_row_pins[r], INPUT);
 	}
 	return 0;
 }
@@ -849,10 +844,10 @@ void setup()
 
 	pinMode(COIL_A, OUTPUT);
 	pinMode(COIL_B, OUTPUT);
-	pinMode(ENCODER_SWITCH, INPUT);
+	pinMode(COIL_CONTROL_SENSOR, INPUT);
 	pinMode(BREAK_SENSOR, INPUT_PULLUP);
-	encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? true : false;
-	attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
+	encoder_irq_state = (digitalRead(COIL_CONTROL_SENSOR) == LOW) ? true : false;
+	attachInterrupt(digitalPinToInterrupt(COIL_CONTROL_SENSOR), encoder_isr, CHANGE);
 
 	bcd_init();
 	// lcd_init();
@@ -966,7 +961,7 @@ void setup()
 	}
 	// physical_box = get_pick(current_pick_index).box;
 	machine_state = ST_RUN;
-	last_switch_state = digitalRead(ENCODER_SWITCH);
+	last_switch_state = digitalRead(COIL_CONTROL_SENSOR);
 	attachInterrupt(digitalPinToInterrupt(BREAK_SENSOR), break_isr, FALLING);
 	mark_run_state_dirty();
 	update_outputs(current_pick_index);
@@ -1020,7 +1015,7 @@ void loop()
 			noInterrupts();
 			break_fell = false;
 			interrupts();
-			if (digitalRead(ENCODER_SWITCH) == HIGH)
+			if (digitalRead(COIL_CONTROL_SENSOR) == HIGH)
 			{
 				coil_release(COIL_A);
 				coil_release(COIL_B);
@@ -1030,7 +1025,7 @@ void loop()
 					mark_run_state_dirty();
 				}
 			}
-			last_switch_state = digitalRead(ENCODER_SWITCH);
+			last_switch_state = digitalRead(COIL_CONTROL_SENSOR);
 			Serial.printf("[SYSTEM] Menu closed -- resuming RUN at pick %d\n",
 						  current_pick_index + 1);
 			update_outputs(current_pick_index);
@@ -1079,11 +1074,11 @@ void loop()
 		{
 			jog_pick(-1);
 		}
-		volatile bool cur = (digitalRead(ENCODER_SWITCH) == HIGH);
+		volatile bool cur = (digitalRead(COIL_CONTROL_SENSOR) == HIGH);
 		if (last_switch_state == true && cur == false)
 		{
 			// delay(30);                                  // crude debounce
-			if (digitalRead(ENCODER_SWITCH) == LOW)
+			if (digitalRead(COIL_CONTROL_SENSOR) == LOW)
 			{
 				Serial.printf(" High to low\n");
 				coil_discharge_pending = false;
