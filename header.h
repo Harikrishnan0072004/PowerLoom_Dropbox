@@ -57,11 +57,16 @@
 #define LCD_BIT_EN 0x04
 #define LCD_BIT_BL 0x08 // Backlight bit
 
+#define HB_LED LED_BUILTIN // GP25 on a Pico
+
 #ifdef __cplusplus
 extern "C"
 {
 #endif
-
+	enum MachineState
+	{
+		ST_RUN
+	};
 	/* ============================ DATA STRUCTURES =========================== */
 
 	typedef struct PatternBlock

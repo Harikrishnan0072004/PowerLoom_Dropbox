@@ -22,6 +22,7 @@
 #define LCD_ROWS 4
 #endif
 
+#define I2C_SCANNER_ENABLED 1 // 1 = scan I2C bus at startup and print addresses to Serial
 /* ============================ KEYPAD CONFIG =========================== */
 #define KP_ROWS 4
 #define KP_COLS 4

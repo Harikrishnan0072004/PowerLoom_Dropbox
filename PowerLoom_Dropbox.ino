@@ -1,8 +1,3 @@
-#include <Wire.h>
-#include <EEPROM.h>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
 #include "config.h"
 #include "header.h"
 
@@ -16,9 +11,7 @@ const char keymap[KP_ROWS][KP_COLS] = {
 
 // BCD pins for box display
 const uint8_t bcd_pins[4] = {22, 26, 27, 28}; // A, B, C, D  (A = LSB)
-
 PatternBlock design_blocks[MAX_BLOCKS];
-
 const size_t design_storage_bytes = sizeof(DesignStorage);
 const PatternBlock default_spec[] = {
 	{0, 2}, {1, 2}, {2, 2}, {3, 2}, {2, 2}, {1, 2}};
@@ -36,27 +29,6 @@ volatile bool break_fell = false;
 volatile bool encoder_irq_state = false;
 volatile bool loom_running = false;
 volatile uint32_t last_encoder_edge_ms = 0;
-
-/* ---- Forward declarations needed by lcd_16x2.h / lcd_20x4.h / boot_banner.h ---- */
-void display_box_number(int box);
-void lcd_command(uint8_t cmd);
-void lcd_clear();
-void lcd_set_cursor(uint8_t col, uint8_t row);
-void lcd_print_line(uint8_t row, const char *str);
-void lcd_center_line(uint8_t row, const char *str);
-const char *box_label(int box);
-char keypad_get_key();
-void design_load_default();
-int design_total_picks();
-bool design_save_flash();
-PickEntry get_pick(int pattern_index);
-int wrap_pick(int i);
-void design_print_serial();
-#if !USE_LCD_16X2
-void ui_error(const char *msg);
-#endif
-void mark_run_state_dirty();
-void update_outputs(int pattern_index);
 
 #if USE_LCD_16X2
 #include "lcd_16x2.h"
@@ -85,14 +57,7 @@ void break_isr()
 	break_fell = true;
 }
 
-enum MachineState
-{
-	ST_RUN
-};
 MachineState machine_state = ST_RUN;
-
-#define HB_LED LED_BUILTIN // GP25 on a Pico
-
 uint32_t hb_last = 0;
 uint8_t hb_step = 0;
 
@@ -120,6 +85,7 @@ void hb_blink(int times, int ms)
 	}
 }
 
+#if I2C_SCANNER_ENABLED
 void i2c_scan()
 {
 	Serial.println("[I2C] scanning...");
@@ -139,6 +105,7 @@ void i2c_scan()
 		Serial.printf("[I2C]   %d device(s). LCD_ADDR is set to 0x%02X\n",
 					  found, LCD_ADDR);
 }
+#endif
 
 /* ==================== BCD DECODER DRIVE ============================= */
 void bcd_init()
