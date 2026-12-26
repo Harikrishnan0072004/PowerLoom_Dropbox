@@ -4,75 +4,30 @@
 #include <cstdint>
 #include <cstring>
 #include "config.h"
+#include "header.h"
 
-const uint8_t KP_ROW_PINS[KP_ROWS] = {13, 11, 9, 8};
-const uint8_t KP_COL_PINS[KP_COLS] = {20, 21, 12, 10};
-
-const char KEYMAP[KP_ROWS][KP_COLS] = {
+const uint8_t kp_rows_pins[KP_ROWS] = {13, 11, 9, 8};
+const uint8_t kp_col_pins[KP_COLS] = {20, 21, 12, 10};
+const char keymap[KP_ROWS][KP_COLS] = {
 	{'1', '2', '3', '4'},
 	{'5', '6', '7', '8'},
 	{'9', '0', '*', 'L'},
 	{'B', 'R', '#', 'A'}};
 
-/* ============================ DESIGN DATA =========================== */
-#define MAX_BLOCKS 500
-// #define MAX_PICKS_TOTAL    40000   // 40,000 x 4 = ~156 KB (safe on 264 KB Pico)
-#define MAX_PICKS_PER_BLOCK 9999
+// BCD pins for box display
+const uint8_t bcd_pins[4] = {22, 26, 27, 28}; // A, B, C, D  (A = LSB)
 
-struct PatternBlock
-{ // bitfield for 2 bit box and 14 bit for picks
-	uint16_t box : 2;
-	uint16_t picks : 14;
-};
 PatternBlock design_blocks[MAX_BLOCKS];
 
-#define DESIGN_STORAGE_MAGIC 0x544C5431UL
-#define DESIGN_STORAGE_VERSION 2
-
-struct DesignStorage
-{
-	uint32_t magic;
-	uint16_t version;
-	uint16_t count;
-	PatternBlock blocks[MAX_BLOCKS];
-	uint32_t checksum;
-};
-
-const size_t DESIGN_STORAGE_BYTES = sizeof(DesignStorage);
-
-struct RunStateRecord
-{
-	uint32_t magic;
-	uint32_t seq;
-	int32_t pick_index;
-	long picks_woven;
-	uint8_t state;
-	uint8_t physical_box;
-	uint8_t coil_charge;
-	uint8_t _pad;
-	uint32_t checksum;
-};
-
-const PatternBlock DEFAULT_SPEC[] = {
+const size_t design_storage_bytes = sizeof(DesignStorage);
+const PatternBlock default_spec[] = {
 	{0, 2}, {1, 2}, {2, 2}, {3, 2}, {2, 2}, {1, 2}};
-const int DEFAULT_SPEC_COUNT = sizeof(DEFAULT_SPEC) / sizeof(DEFAULT_SPEC[0]); // number of element
-
+const int default_spec_count = sizeof(default_spec) / sizeof(default_spec[0]); // number of element
 int block_count = 0;
-struct PickEntry
-{
-	uint32_t box : 3;	   // 1..4
-	uint32_t set_pos : 14; // 1..9999
-	uint32_t set_len : 14; // 1..9999
-	uint32_t _reserved : 1;
-};
-// PickEntry SHUTTLE_PICKS[MAX_PICKS_TOTAL];
 int total_picks = 0;
 bool coil_discharge_pending = false;
 uint32_t coil_discharge_ms = 0;
-#define COIL_DISCHARGE_CONFIRM_MS 2000
 bool coil_charge = false;
-#define COIL_MAX_ON_MS 5000UL
-
 int current_pick_index = 0;
 long picks_woven = 0;
 int physical_box = 1;
@@ -189,9 +144,9 @@ void i2c_scan()
 void bcd_init()
 {
 	for (int i = 0; i < 4; i++)
-		pinMode(BCD_PINS[i], OUTPUT);
+		pinMode(bcd_pins[i], OUTPUT);
 	for (int i = 0; i < 4; i++)
-		digitalWrite(BCD_PINS[i], (BCD_BLANK >> i) & 1); // power up blank
+		digitalWrite(bcd_pins[i], (BCD_BLANK >> i) & 1); // power up blank
 }
 
 /* 1..4 shows a box. Anything else (e.g. -1) blanks the display. */
@@ -199,7 +154,7 @@ void display_box_number(int box)
 {
 	int code = (box >= 0 && box <= 9) ? box : BCD_BLANK;
 	for (int i = 0; i < 4; i++)
-		digitalWrite(BCD_PINS[i], (code >> i) & 1); // bit i -> A,B,C,D
+		digitalWrite(bcd_pins[i], (code >> i) & 1); // bit i -> A,B,C,D
 }
 
 uint8_t lcd_backlight = LCD_BIT_BL;
@@ -445,29 +400,29 @@ void keypad_init()
 {
 	for (int r = 0; r < KP_ROWS; r++)
 	{
-		pinMode(KP_ROW_PINS[r], OUTPUT);
-		digitalWrite(KP_ROW_PINS[r], LOW); // latch a 0 in the output reg
-		pinMode(KP_ROW_PINS[r], INPUT);	   // then float it
+		pinMode(kp_rows_pins[r], OUTPUT);
+		digitalWrite(kp_rows_pins[r], LOW); // latch a 0 in the output reg
+		pinMode(kp_rows_pins[r], INPUT);	// then float it
 	}
 	for (int c = 0; c < KP_COLS; c++)
-		pinMode(KP_COL_PINS[c], INPUT_PULLUP); // idle HIGH
+		pinMode(kp_col_pins[c], INPUT_PULLUP); // idle HIGH
 }
 
 char keypad_scan_raw()
 {
 	for (int r = 0; r < KP_ROWS; r++)
 	{
-		pinMode(KP_ROW_PINS[r], OUTPUT); // direction IS the enable
+		pinMode(kp_rows_pins[r], OUTPUT); // direction IS the enable
 		delayMicroseconds(5);
 		for (int c = 0; c < KP_COLS; c++)
 		{
-			if (digitalRead(KP_COL_PINS[c]) == LOW)
+			if (digitalRead(kp_col_pins[c]) == LOW)
 			{
-				pinMode(KP_ROW_PINS[r], INPUT);
-				return KEYMAP[r][c];
+				pinMode(kp_rows_pins[r], INPUT);
+				return keymap[r][c];
 			}
 		}
-		pinMode(KP_ROW_PINS[r], INPUT);
+		pinMode(kp_rows_pins[r], INPUT);
 	}
 	return 0;
 }
@@ -521,8 +476,8 @@ char keypad_get_key_repeat() { return keypad_read(true); } // jogging
 void design_load_default()
 {
 	block_count = 0;
-	for (int i = 0; i < DEFAULT_SPEC_COUNT && i < MAX_BLOCKS; i++)
-		design_blocks[block_count++] = DEFAULT_SPEC[i];
+	for (int i = 0; i < default_spec_count && i < MAX_BLOCKS; i++)
+		design_blocks[block_count++] = default_spec[i];
 }
 
 int design_total_picks()
@@ -984,7 +939,7 @@ void setup()
 	Serial.println("              TilT LOOM ENGINE -v1                  ");
 	Serial.println("===================================================");
 
-	EEPROM.begin(DESIGN_STORAGE_BYTES);
+	EEPROM.begin(design_storage_bytes);
 	if (!design_load_flash())
 	{
 		design_load_default();
