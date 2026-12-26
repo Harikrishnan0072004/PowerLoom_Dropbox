@@ -3,8 +3,12 @@
 
 #pragma once
 
+#include "version.h"
+#include "config.h"
+
+#define ORG_NAME "TilT Pvt Ltd"
 #ifndef DROPBOX_BOOTUP_BANNER
-#define DROPBOX_BOOTUP_BANNER "TilT Pvt Ltd"
+#define DROPBOX_BOOTUP_BANNER ORG_NAME " " VERSION
 #endif
 
 inline void boot_banner()

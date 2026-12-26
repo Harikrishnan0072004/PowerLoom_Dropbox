@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "config.h"
 
 /* ==================== DS1307 RTC SRAM RUN-STATE ===================== */
 /* Record layout (12 bytes, no padding), written whole in one I2C transaction:

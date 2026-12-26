@@ -1,5 +1,6 @@
 // ... your 20x4 functions ...
 #pragma once
+#include "config.h"
 enum EntryStage
 {
 	ASK_BOX,

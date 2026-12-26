@@ -6,10 +6,11 @@
       "label": "Run Static Analysis (GCC)",
       "command": "g++",
       "args": [
-        "-fsyntax-only",
         "-std=c++17",
         "-Wall",
         "-Wextra",
+        "-Wpedantic",
+        "-fsyntax-only",
         "-I.",
         "PowerLoom_Dropbox.ino"
       ],
@@ -27,9 +28,7 @@
         "-I.",
         "test_powerloom.cpp",
         "-o",
-        "test_powerloom.exe",
-        ";",
-        "./test_powerloom.exe"
+        "test_powerloom.exe"
       ],
       "group": {
         "kind": "test",

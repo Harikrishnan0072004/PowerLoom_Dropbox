@@ -3,52 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-
-#define USE_LCD_16X2 1	  // 1 = 16x2 LCD (lcd_16x2.h), 0 = 20x4 LCD
-#define USE_RTC_STORAGE 1 // 1 = DS1307 RTC SRAM (rtc_storage.h), 0 = 24C32 EEPROM
-#define ENCODER_SWITCH 18
-#define BREAK_SENSOR 19
-
-#define COIL_A 14
-#define COIL_B 15
-
-const uint8_t BCD_PINS[4] = {22, 26, 27, 28}; // A, B, C, D  (A = LSB)
-
-#define BCD_BLANK 15
-
-#define I2C_BUS Wire1 // GP6/GP7 are i2c1, NOT i2c0
-#define I2C_SDA 6
-#define I2C_SCL 7
-#define LCD_ADDR 0x27 // some backpacks are 0x3F. SCAN IT.
-
-#if USE_RTC_STORAGE
-#define I2C_HZ 100000UL // DS1307 max I2C clock is 100 kHz
-#define RTC_I2C_ADDR 0x68
-#else
-#define I2C_HZ 400000UL
-#define EEPROM_I2C_ADDR 0x50
-#define EEPROM_PAGE_BYTES 32	// 24C32 page size -- writes must not cross this
-#define EEPROM_TOTAL_BYTES 4096 // 24C32 = 32Kbit
-#endif
-
-#define LCD_BIT_RS 0x01
-#define LCD_BIT_RW 0x02
-#define LCD_BIT_EN 0x04
-#define LCD_BIT_BL 0x08 // backlight
-
-#if USE_LCD_16X2
-#define LCD_COLS 16
-#define LCD_ROWS 2
-#else
-#define LCD_COLS 20
-#define LCD_ROWS 4
-#endif
-/* --- 4x4 MATRIX KEYPAD --- */
-#define KP_ROWS 4
-#define KP_COLS 4
-#define KEY_DEBOUNCE_MS 25
-#define KEY_REPEAT_DELAY_MS 500
-#define KEY_REPEAT_RATE_MS 120
+#include "config.h"
 
 const uint8_t KP_ROW_PINS[KP_ROWS] = {13, 11, 9, 8};
 const uint8_t KP_COL_PINS[KP_COLS] = {20, 21, 12, 10};
@@ -58,8 +13,6 @@ const char KEYMAP[KP_ROWS][KP_COLS] = {
 	{'5', '6', '7', '8'},
 	{'9', '0', '*', 'L'},
 	{'B', 'R', '#', 'A'}};
-#define LOOM_STOP_TIMEOUT_MS 2000
-#define TIMEOUT 60000
 
 /* ============================ DESIGN DATA =========================== */
 #define MAX_BLOCKS 500
@@ -125,7 +78,7 @@ long picks_woven = 0;
 int physical_box = 1;
 volatile bool last_switch_state = true;
 volatile bool break_fell = false;
-volatile int encoder_irq_state = 0;
+volatile bool encoder_irq_state = false;
 volatile bool loom_running = false;
 volatile uint32_t last_encoder_edge_ms = 0;
 
@@ -157,27 +110,19 @@ void update_outputs(int pattern_index);
 #endif
 #include "boot_banner.h"
 
-void hightolow()
-{
-	encoder_irq_state = 1;
-}
-
-void lowtohigh()
-{
-	encoder_irq_state = 0;
-}
-
 void encoder_isr()
 {
 	last_encoder_edge_ms = millis();
 	loom_running = true;
 	if (digitalRead(ENCODER_SWITCH) == LOW)
 	{
-		hightolow();
+		// Sensor Entry
+		encoder_irq_state = true;
 	}
 	else
 	{
-		lowtohigh();
+		// Sensor Exit
+		encoder_irq_state = false;
 	}
 }
 void break_isr()
@@ -984,7 +929,7 @@ void setup()
 	pinMode(COIL_B, OUTPUT);
 	pinMode(ENCODER_SWITCH, INPUT);
 	pinMode(BREAK_SENSOR, INPUT_PULLUP);
-	encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? 1 : 0;
+	encoder_irq_state = (digitalRead(ENCODER_SWITCH) == LOW) ? true : false;
 	attachInterrupt(digitalPinToInterrupt(ENCODER_SWITCH), encoder_isr, CHANGE);
 
 	bcd_init();

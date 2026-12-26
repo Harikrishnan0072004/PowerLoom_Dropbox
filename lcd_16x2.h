@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "config.h"
 
 /* ==================== 16x2 LCD HELPERS ============================== */
 
