@@ -1,40 +1,53 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "type": "shell",
-      "label": "Run Static Analysis (GCC)",
-      "command": "g++",
-      "args": [
-        "-std=c++17",
-        "-Wall",
-        "-Wextra",
-        "-Wpedantic",
-        "-fsyntax-only",
-        "-I.",
-        "PowerLoom_Dropbox.ino"
-      ],
-      "group": "test",
-      "problemMatcher": "$gcc"
-    },
-    {
-      "type": "shell",
-      "label": "Run Unit Tests",
-      "command": "g++",
-      "args": [
-        "-std=c++17",
-        "-Wall",
-        "-Wextra",
-        "-I.",
-        "test_powerloom.cpp",
-        "-o",
-        "test_powerloom.exe"
-      ],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      },
-      "problemMatcher": "$gcc"
-    }
-  ]
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "type": "shell",
+            "label": "Run Static Analysis (GCC)",
+            "command": "g++",
+            "args": [
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-Wpedantic",
+                "-fsyntax-only",
+                "-I.",
+                "PowerLoom_Dropbox.ino"
+            ],
+            "group": "test",
+            "problemMatcher": "$gcc"
+        },
+        {
+            "type": "shell",
+            "label": "Run Unit Tests",
+            "command": "g++",
+            "args": [
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-I.",
+                "test_powerloom.cpp",
+                "-o",
+                "test_powerloom.exe"
+            ],
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "type": "shell",
+            "command": "python",
+            "args": [
+                "validate_pins.py"
+            ],
+            "label": "Validate Pin Mappings",
+            "group": {
+                "kind": "test",
+                "isDefault": false
+            },
+            "problemMatcher": []
+        }
+    ]
 }
